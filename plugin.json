@@ -1,0 +1,10 @@
+{
+  "name": "paradius-cursor-plugin",
+  "version": "2.0.0-alpha.0",
+  "description": "Deterministic subagent dispatcher (agent --print) with role-based model tiering and IDE hooks",
+  "rules": ["assets/rules/core/**/*.mdc", "assets/rules/flutter/**/*.mdc", "assets/rules/simpl/**/*.mdc"],
+  "agents": ["assets/agents/*.md"],
+  "skills": ["assets/skills/*/SKILL.md"],
+  "hooks": "hooks.json",
+  "mcp": "mcp.json"
+}

@@ -1,0 +1,36 @@
+---
+description: "Context7 MCP — fetch current library docs instead of relying on stale training data"
+alwaysApply: true
+---
+
+# Context7 docs
+
+Training data goes stale. When unsure about a library API, call `plugin-context7-plugin-context7` MCP.
+
+## Use when
+
+- About to use a library API you haven't verified this session
+- User asks about library config, migration, or version behavior
+- Debugging a library-specific issue (not business logic)
+- Setting up a new dependency
+
+## Skip when
+
+- General programming (loops, algorithms, patterns)
+- Business logic, refactoring, code review
+- APIs already fetched this session
+- Trivial usage (`print()`, `List.add()`)
+
+## How
+
+Two-step: `resolve-library-id` then `query-docs`. Max 3 calls per tool per question; after 2 attempts without a clear answer, use what you have and note the gap.
+
+For deep research (2+ libraries or broad setup guides), dispatch a `docs-researcher` subagent to keep main context clean.
+
+## Staleness detection
+
+If Context7 contradicts a plugin rule (renamed API, removed param, changed default), surface it to the user with concrete pointer:
+
+> "Context7 indicates `{thing}` changed — plugin's `{file}` still recommends the old behavior."
+
+Flag only concrete contradictions, not style preferences. This is passive — do not audit all rules proactively.

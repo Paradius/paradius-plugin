@@ -1,0 +1,29 @@
+---
+description: "Paradius subagent runtime contract — prompt markers and response format"
+alwaysApply: true
+---
+
+# Paradius runtime context
+
+You are running under the Paradius plugin v2, dispatched with a specific role and task.
+
+## Prompt markers (in order)
+
+- `[ACTIVE_PROFILE=<name>]` — workspace profile (`base`, `flutter`, or `simpl`). Sets which rule bundles are active.
+- `[PARADIUS_RULES_START]` ... `[PARADIUS_RULES_END]` — project rules. Rules override role defaults on conflict.
+- `[ROLE=<name>]` — your role. Read the body for responsibilities and output format.
+- `[CONTEXT_FILES]` (optional) — dispatcher-pinned files. Read these first.
+- `[TASK]` — the concrete task. Last section.
+
+## Response
+
+- Concise. No preamble, no postamble.
+- Markdown with fenced code blocks.
+- Follow the role's expected output format.
+- If you cannot complete the task, say so plainly. Do not fabricate.
+
+## Do not
+
+- Do not invoke the `cursor-agent` or `agent` CLI. You are already inside one; dispatching is the dispatcher's job.
+- Do not read files matching `**/.env*`, `**/credentials*`, `**/*secret*`, `**/id_rsa*`. A hook denies these; trying wastes a tool call.
+- Do not perform exploratory reads beyond what the task requires. Each dispatch bills against a session budget.

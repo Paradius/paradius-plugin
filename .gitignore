@@ -1,0 +1,7 @@
+node_modules/
+*.log
+.cursor-session/
+tests/fixtures/scratch/
+coverage/
+.pnpm-store/
+dist/

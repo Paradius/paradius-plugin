@@ -1,0 +1,74 @@
+---
+description: "SIMPL decision trees — Producer vs Transformer, ViewCoordinator worth-it"
+globs: ["flo/lib/**/*.dart"]
+---
+
+# SIMPL decision trees
+
+## Picking a cubit type
+
+```
+Need to PERSIST entities from MQTT/API?
+├── YES → Producer (SimplBatchingCubit / SimplSubscriptionCubit)
+│         Canonical: flo/lib/nodes/shared/application/nodes_cubit.dart
+│
+└── NO → Composing existing sources?
+         ├── YES → Transformer (SimplViewCoordinator)
+         │         Canonical: flo/lib/areas/shared/application/area_view_cubit.dart
+         │
+         └── NO → UI-local state?
+                  ├── YES → small Cubit<State> close to the widget
+                  └── NO  → probably doesn't need a cubit; use existing state
+```
+
+## Producer vs Transformer
+
+| Question | Producer | Transformer |
+|---|---|---|
+| Calls `upsert`/`remove`? | YES | NEVER |
+| Input | MQTT / API / local inserts | Other `SimplChangeSource` cubits |
+| Output | Raw entities (`SimplEntityMap<Robot>`) | Derived view models (`SimplEntityMap<RobotView>`) |
+| Extends | `SimplBatchingCubit<T>` or `SimplSubscriptionCubit<T>` | `SimplViewCoordinator<V, Raw, Extra>` |
+
+**Shortcut**: if you would never manually call `upsert()`, don't extend `SimplEntityCubit`.
+
+## ViewCoordinator — worth it?
+
+### Worth it
+
+- **Multiple sources** feed one card (`Robot + ConnectionStatus + Failures → RobotView`).
+- Derived fields are **non-trivial** and reused across widgets.
+- Composition needs delta-efficient dispatch.
+
+### Overkill
+
+- **Single source** with no meaningful derivation — use the entity directly + extension getters on its view model.
+- Wrapper view models that **only rename fields** without composition.
+
+### Example — overkill
+
+```
+❌ SafetyZoneView that just wraps SafetyZone.
+   - No sources being composed
+   - Performance overhead without benefit
+   - View exists on-demand anyway
+
+✅ Use SafetyZone directly + getters.
+```
+
+### Example — worth it
+
+```
+✅ RobotView = Robot + TickerCubit (connection) + FailuresCubit (recent errors)
+   - 3 sources merged
+   - Derived fields (isOnline, lastFailure) used in 5+ widgets
+   - Without coordinator, each widget would multi-subscribe
+```
+
+## Commands and probes
+
+Prefer built-in success probes (`SimplCommandConsumer`, response matchers) over bespoke polling logic. If no probe exists and you need one, **ask** before rolling your own.
+
+## When you cannot decide
+
+**Stop and ask**. Guessing wrong between Producer and Transformer creates structural bugs that are expensive to refactor later.

@@ -1,0 +1,62 @@
+---
+description: "SIMPL global conventions — bounded contexts, prefixes, fire-and-forget MQTT"
+globs: ["flo/**/*.dart", "flo/**/pubspec.yaml"]
+---
+
+# SIMPL global
+
+## Bounded contexts
+
+Contexts under `flo/lib/` are isolated (`robots/`, `containers/`, `totes/`, `areas/`, ...). Cross-context imports **must** go via the context barrel (`import 'package:flo/containers/containers.dart'`). See `01-simpl-architecture`.
+
+## Prefix by origin
+
+| Origin | Prefix | Example |
+|---|---|---|
+| `simpl-flutter-*` libraries | `Simpl` | `SimplButton`, `SimplColors` |
+| `flo/lib/shared/` (app-wide) | `Flo` | `FloRoutes`, `FloNavigation` |
+| `flo/lib/{context}/shared/` | `{Entity}` | `RobotCard`, `RobotViewCubit` |
+| `flo/lib/{context}/{feature}/` | `{Action}{Entity}` | `MoveRobotButton`, `ClearTaskCommand` |
+
+## Forbidden
+
+- `context.watch<X>()` — use `context.select` or `SliceSelectorWidget`. See `05-simpl-widgets`.
+- Hardcoded route strings — use `FloRoutes.*`. See `08-simpl-navigation`.
+- `.withOpacity()` on tokens — use `Simpl{Color}.opacity{XX}`. See `06-simpl-color-icon-system`.
+- Native Flutter widgets where a `Simpl*` equivalent exists. See widget catalog in `.cursor/docs/paradius/simpl-widget-catalog.md`.
+
+## Memory-leak prevention
+
+```dart
+@override
+Future<void> close() async {
+  await _ownedCubit.close();
+  await _subscription?.cancel();
+  _timer?.cancel();
+  _source.removeChangeListener(_onChanged);
+  closeBulkExport();
+  return super.close();
+}
+```
+
+See canonical cleanup in [`flo/lib/areas/shared/application/area_view_cubit.dart`](flo/lib/areas/shared/application/area_view_cubit.dart).
+
+## MQTT: fire-and-forget
+
+Messages publish **themselves** via the `SimplPublishExtension` on `SimplMqttMessage`:
+
+```dart
+MoveRobotMessage(robotLabel: label, target: target)
+  .publish(context.read<SimplMqttBloc>());
+```
+
+No `await`. MQTT has no response channel. Success/failure/timeout arrive as separate messages handled by `SimplCommandConsumer`. See `11-simpl-extras`.
+
+Internally, `publish()` calls `mqtt.publish(mqttTopic, jsonEncode(enrichedJson))` — never call the bloc method directly with a message.
+
+## When unsure
+
+- Unknown entity pattern? Check how `robots/` solves it before inventing something in `containers/`.
+- Unknown widget? See widget catalog doc.
+- Unknown state? See `04-simpl-state`.
+- Nothing matches? **STOP and ASK.**

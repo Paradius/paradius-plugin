@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [{ "command": "node dist/hooks/session-start.mjs" }],
+    "preToolUse": [
+      { "command": "node dist/hooks/pre-tool-task-deny.mjs", "matcher": "Task" }
+    ],
+    "beforeMCPExecution": [
+      {
+        "command": "node dist/hooks/before-mcp-dispatch.mjs",
+        "matcher": "paradius_dispatch",
+        "failClosed": true,
+        "timeout": 10
+      }
+    ],
+    "afterMCPExecution": [
+      { "command": "node dist/hooks/after-mcp-dispatch.mjs", "matcher": "paradius_dispatch" }
+    ],
+    "beforeShellExecution": [
+      {
+        "command": "node dist/hooks/before-shell-agent-deny.mjs",
+        "matcher": "(^|\\s|/)(cursor-agent|agent)(\\s|$)",
+        "failClosed": true
+      }
+    ],
+    "beforeReadFile": [
+      {
+        "command": "node dist/hooks/before-read-file-secrets.mjs",
+        "matcher": "\\.env$|\\.env\\.[^./]+$|credentials|\\.key$|\\.pem$|id_rsa|id_dsa|secrets\\.json",
+        "failClosed": true
+      }
+    ],
+    "preCompact": [{ "command": "node dist/hooks/pre-compact-warn.mjs" }]
+  }
+}

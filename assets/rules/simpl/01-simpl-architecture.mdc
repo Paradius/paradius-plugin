@@ -1,0 +1,95 @@
+---
+description: "SIMPL Flo vertical-slice architecture — contexts, flows, pages, barrels, imports"
+globs: ["flo/lib/**/*.dart"]
+---
+
+# SIMPL Flo architecture
+
+## Layout
+
+```
+BOUNDED CONTEXT (DDD)   →  robots/, containers/, areas/
+    └── FEATURE / FLOW  →  _move_robot/, robot_detail_page/
+        └── LAYERS      →  application/, domain/, presentation/
+```
+
+## Context structure
+
+```
+{context}/
+├── _{flow}/                    ← private flow (action)
+│   ├── _application/           ← private cubit
+│   └── {flow}_button.dart      ← public entry point (no underscore)
+├── {page}/                     ← public page (exported in barrel)
+├── shared/                     ← shared within context
+│   ├── domain/{entity}_view.dart
+│   ├── application/{entities}_cubit.dart
+│   └── application/{entity}_view_cubit.dart
+└── {context}.dart              ← barrel
+```
+
+Private = `_` prefix. Public = no prefix. Public entry point **never** has `_`.
+
+## Flow vs page vs shared
+
+| Creating... | Location | Visibility |
+|---|---|---|
+| Complete user ACTION (verb) | `_{action}/` flow | Private to context (see `10-simpl-flow-patterns`) |
+| User-facing SCREEN | `{entity}_detail_page/` | Public page exported in barrel |
+| Reusable COMPONENT (2+ flows) | `{context}/shared/` | Public if exported |
+
+## Import rules (CRITICAL)
+
+| From | Can import |
+|---|---|
+| Feature within context | `shared/`, feature barrels, other features **via barrel** |
+| `shared/` within context | Only `shared/` (never features) |
+| Other context | **Only** context barrel |
+
+```dart
+// ✅ same context - direct
+import 'package:flo/robots/shared/domain/robot_view.dart';
+
+// ✅ cross context - via barrel
+import 'package:flo/containers/containers.dart';
+
+// ❌ cross context - direct path
+import 'package:flo/containers/shared/domain/container_view.dart';
+
+// ❌ private file from another feature
+import 'package:flo/robots/_clear_task/_application/_clear_task_cubit.dart';
+```
+
+## Context barrel
+
+```dart
+// robots/robots.dart
+library robots;
+
+export 'shared/domain/robot_view.dart';
+export 'shared/application/robots_cubit.dart';
+export 'shared/application/robot_view_cubit.dart';
+export 'shared/presentation/robot_card.dart';
+export 'move_robot/move_robot.dart';
+
+// ❌ NEVER export: private files (_*.dart), src/ internals
+```
+
+## Widget graduation
+
+A widget graduates when another feature/context/app needs it. **Don't pre-promote.**
+
+| Level | Location | Example |
+|---|---|---|
+| Feature-specific | `_move_robot/presentation/` | `MoveRobotButton` |
+| Context-shared | `robots/shared/presentation/` | `RobotCard` |
+| App-shared | `flo/lib/shared/presentation/` | `FloCard` |
+| Library | `simpl-flutter-widgets` | `SimplCard` |
+
+## Canonical example
+
+See [`flo/lib/areas/`](flo/lib/areas/) — full bounded context with `shared/`, flows, and pages. Use as template.
+
+## Extended decision trees
+
+For file-placement and bounded-context-creation decision trees, see [`.cursor/docs/paradius/simpl-decision-trees-extended.md`](.cursor/docs/paradius/simpl-decision-trees-extended.md).

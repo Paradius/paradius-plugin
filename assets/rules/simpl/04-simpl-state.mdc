@@ -1,0 +1,150 @@
+---
+description: "SIMPL state — Cubit taxonomy, Producer vs Transformer, SimplViewCoordinator, cleanup"
+globs: ["flo/lib/**/*_cubit.dart", "flo/lib/**/*_bloc.dart"]
+---
+
+# SIMPL state management
+
+## Cubit taxonomy
+
+| Type | Purpose | Example |
+|---|---|---|
+| Producer | MQTT/API → state | `RobotsCubit`, `NodesCubit` |
+| Transformer | State → view | `RobotViewCubit`, `AreaViewCubit` |
+| Command | Action → MQTT | `MoveRobotCubit` |
+| UI | Local UI state | `SelectionCubit` |
+
+## Producer vs Transformer (CRITICAL)
+
+**Rule**: if you would never manually call `upsert()`, don't extend `SimplEntityCubit`.
+
+### Producer — "I AM the source"
+
+Owns data. You call `upsert()` / `remove()`. Extends `SimplBatchingCubit<T>` or `SimplSubscriptionCubit<T>`.
+
+Canonical: [`flo/lib/nodes/shared/application/nodes_cubit.dart`](flo/lib/nodes/shared/application/nodes_cubit.dart).
+
+### Transformer — "I COMPOSE sources"
+
+Derives views from other cubits. **No** `upsert()` / `remove()`. Extends `SimplViewCoordinator<View, Raw, Extra>`.
+
+Canonical: [`flo/lib/areas/shared/application/area_view_cubit.dart`](flo/lib/areas/shared/application/area_view_cubit.dart).
+
+```dart
+typedef AreaViewExtra = ({
+  SimplEntityMap<AreaDemandUpdated> demands,
+  SimplEntityMap<WorkstationConfig> configs,
+  SimplEntityMap<int> robotCounts,
+  SimplEntityMap<int> transferCounts,
+});
+
+class AreaViewCubit
+    extends SimplViewCoordinator<AreaView, SimplContainer, AreaViewExtra> {
+  AreaViewCubit({
+    required AreaCubit areaCubit,
+    required AreaDemandCubit demandCubit,
+    required WorkstationConfigCubit configCubit,
+    required RobotsPerAreaCubit robotsPerAreaCubit,
+    required TransfersPerAreaCubit transfersPerAreaCubit,
+  }) : super(
+    rawSources: [areaCubit],
+    rawState: () => areaCubit.state,
+    extraState: () => (
+      demands: demandCubit.state,
+      configs: configCubit.state,
+      robotCounts: robotsPerAreaCubit.state,
+      transferCounts: transfersPerAreaCubit.state,
+    ),
+    contributors: [
+      SimplMatchedContributor(demandCubit),
+      SimplMatchedContributor(configCubit),
+      SimplMatchedContributor(robotsPerAreaCubit),
+      SimplMatchedContributor(transfersPerAreaCubit),
+    ],
+  );
+
+  @override
+  AreaView buildView(
+    String label,
+    SimplContainer area,
+    AreaViewExtra extra,
+    SimplEntityMap<SimplContainer> rawMap,
+  ) {
+    return AreaView(
+      area: area,
+      demand: extra.demands[label] != null
+          ? AreaDemandSummary.fromUpdate(extra.demands[label]!)
+          : null,
+      robotsCount: extra.robotCounts[label] ?? 0,
+    );
+  }
+}
+```
+
+`extraState` reads **pre-aggregated** `SimplEntityMap<int>` counts (O(1) lookup) instead of scanning the full robots/transfers collections each rebuild. The typedef is **public** (`AreaViewExtra`, not `_AreaExtra`) so tests can construct it.
+
+## SimplChangeSource: delta-based
+
+Without deltas: any change emits the full `IMap<String, Robot>` (1000 items) → all 1000 builders notified (O(n)).
+With `SimplChangeSource`: "key X changed" → only listeners interested in X react (O(1)).
+
+`SimplViewCoordinator` handles deltas automatically. For manual subscriptions:
+
+```dart
+_source.addChangeListener(_onChanged);
+// ...
+@override
+Future<void> close() async {
+  _source.removeChangeListener(_onChanged);  // CRITICAL
+  return super.close();
+}
+```
+
+## Entity state type
+
+```dart
+// ✅ always
+class RobotsCubit extends Cubit<SimplEntityMap<Robot>> { }
+
+// ❌ never
+class RobotsCubit extends Cubit<IMap<String, Robot>> { }
+```
+
+Reason: semantic clarity, extension methods, `SimplChangeSource` integration.
+
+## Commands — always via `BlocProvider`
+
+```dart
+// ✅
+BlocProvider(
+  create: (_) => MoveRobotCubit(mqtt: context.read()),
+  child: MoveRobotButton(),
+)
+
+// ❌ memory leak
+onPressed: () => MoveRobotCubit(mqtt).execute(cmd);
+```
+
+## Cleanup: only close what you create
+
+```dart
+class RobotViewCubit extends Cubit<State> {
+  final RobotsCubit _robotsCubit;        // injected — don't close
+  late final RobotFilterCubit _filterCubit; // owned — must close
+
+  @override
+  Future<void> close() async {
+    await _filterCubit.close();  // ✅ owned
+    // don't close _robotsCubit
+    return super.close();
+  }
+}
+```
+
+## Don't create a cubit for a single boolean
+
+Fold it into an existing related cubit's state. Adding a field to `SafetyZoneSelectionState` beats creating `SafetyModeCubit extends Cubit<bool>`.
+
+## Decision trees
+
+For full "ViewCoordinator worth-it vs overkill" decision tree, see `12-simpl-decision-trees`.

@@ -1,0 +1,32 @@
+---
+description: "Universal naming conventions across common languages"
+alwaysApply: true
+---
+
+# Naming
+
+## Per-language defaults
+
+| Lang | Vars/methods | Types | Constants |
+|---|---|---|---|
+| Dart/Java/Kotlin/JS/TS | `camelCase` | `PascalCase` | `SCREAMING_SNAKE_CASE` |
+| Python/Ruby/Rust | `snake_case` | `PascalCase` | `SCREAMING_SNAKE_CASE` |
+| Go | `camelCase` unexported / `PascalCase` exported | same | same |
+
+File names: `snake_case.dart`, `kebab-case.ts` (non-component), `PascalCase.tsx` (React component).
+
+## Semantic
+
+- Booleans: `is`, `has`, `should`, `can` prefix. Not `enabled`, `flag`.
+- Value-returning: noun or `verbNoun` (`currentUser`, `getUserById`).
+- Action: imperative verb (`dispatch`, `closeConnection`).
+- Handlers: `onEventName`.
+- Private: `_name` (Dart/Python), `#name` (JS), package-private lowercase (Go).
+
+## Avoid
+
+- `data`, `info`, `value`, `result` — unless type is obvious from context.
+- Hungarian notation (`strName`, `iCount`).
+- Names >40 chars — concept is unclear.
+
+When renaming, use IDE refactor. Never grep-and-replace — you miss shadowed names.

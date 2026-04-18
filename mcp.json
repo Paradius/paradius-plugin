@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "paradius": {
+      "command": "node",
+      "args": ["dist/mcp-server.mjs"],
+      "env": {}
+    }
+  }
+}

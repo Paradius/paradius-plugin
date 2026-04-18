@@ -1,0 +1,46 @@
+import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+export interface BreadcrumbInput {
+  sessionDir: string;
+  role: string;
+  taskAbbrev: string;
+  acpSessionId: string;
+  model: string;
+  modeId: string;
+  durationMs: number;
+  usage: { input: number; output: number; cacheRead: number };
+  toolCalls: number;
+  stopReason: string;
+  errorCode?: string;
+}
+
+function padSequence(n: number): string {
+  return String(n).padStart(3, "0");
+}
+
+export async function writeBreadcrumb(opts: BreadcrumbInput): Promise<string> {
+  const breadcrumbsDir = join(opts.sessionDir, "breadcrumbs");
+  await mkdir(breadcrumbsDir, { recursive: true });
+  const existing = await readdir(breadcrumbsDir);
+  const seq = padSequence(existing.filter((f) => f.includes("-dispatch-")).length + 1);
+  const iso = new Date().toISOString().replace(/[:.]/g, "-");
+  const filename = `${seq}-dispatch-${opts.role}-${iso}.md`;
+  const fullPath = join(breadcrumbsDir, filename);
+  const body = [
+    `role: ${opts.role}`,
+    `task: ${opts.taskAbbrev}`,
+    `acpSessionId: ${opts.acpSessionId}`,
+    `model: ${opts.model}`,
+    `modeId: ${opts.modeId}`,
+    `durationMs: ${opts.durationMs}`,
+    `usage.input: ${opts.usage.input}`,
+    `usage.output: ${opts.usage.output}`,
+    `usage.cacheRead: ${opts.usage.cacheRead}`,
+    `toolCalls: ${opts.toolCalls}`,
+    `stopReason: ${opts.stopReason}`,
+    `errorCode: ${opts.errorCode ?? ""}`,
+  ].join("\n");
+  await writeFile(fullPath, `${body}\n`, "utf8");
+  return fullPath;
+}

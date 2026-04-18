@@ -1,0 +1,61 @@
+---
+description: "SIMPL navigation — FloRoutes constants, smartPop, go vs push, LabelProvider"
+globs: ["flo/lib/**/*.dart"]
+---
+
+# SIMPL navigation
+
+## Central routes
+
+All paths declared on `FloRoutes` (or the project router facade). Widgets and cubits reference the constants — **never string literals**.
+
+```dart
+// ✅
+context.go(FloRoutes.robotDetail(label: 'R-123'));
+
+// ❌
+context.go('/robots/R-123');
+```
+
+## go vs push
+
+| API | Use when |
+|---|---|
+| `go` | Replacing stack — tab switches, post-submit landing |
+| `push` | Drill-in flows where user expects back stack |
+
+## smartPop
+
+Prefer `context.smartPop()` (or project equivalent) so deep links fall back to a sensible root when the stack cannot pop.
+
+```dart
+// ❌ fails on deep link with empty stack
+context.pop();
+
+// ✅ falls back to root
+context.smartPop();
+```
+
+## Route → LabelProvider
+
+Let `GoRouter` extract params, pass labels into `LabelProvider`, and let deep widgets depend on the provider — **not** on `GoRouterState` lookups at the leaf.
+
+```dart
+// router
+GoRoute(
+  path: '/robots/:label',
+  builder: (_, state) => RobotLabelProvider(
+    robotLabel: state.pathParameters['label']!,
+    child: const RobotDetailPage(),
+  ),
+);
+
+// deep child
+class RobotHeader extends RobotSliceSelectorWidget<String> { /* uses provider */ }
+```
+
+## Avoid
+
+- Raw `Navigator.push` when `GoRouter` is the project standard.
+- `context.pop()` without `smartPop` fallback on product flows.
+- Extracting route params deep in the tree — pass via provider at the router level.

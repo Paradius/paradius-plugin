@@ -1,0 +1,90 @@
+---
+description: "Flutter testing — pyramid, cubit tests (plain or bloc_test), mocktail, stable async"
+globs: ["**/*_test.dart", "test/**/*.dart"]
+---
+
+# Flutter testing
+
+## Pyramid
+
+- **Unit** — pure logic + cubits/blocs. Fast, no pumping.
+- **Widget** — interaction and layout contracts. One widget at a time.
+- **E2E / Patrol** — a few high-value journeys. Too slow/brittle to cover corners.
+
+Rule of thumb: **70% unit, 25% widget, 5% E2E**.
+
+## Naming
+
+`test('when <precondition> then <expected>')`. Group by method or scenario cluster. No cryptic abbreviations.
+
+## Cubit / Bloc tests — pick the style the package already uses
+
+### Style A — plain `test()` + `_flush()` (used in `flo/test/`)
+
+```dart
+Future<void> _flush() async {
+  for (var i = 0; i < 20; i++) {
+    await Future<void>.delayed(Duration.zero);
+  }
+}
+
+test('when area arrives then view is emitted', () async {
+  final mqtt = SimplMockMqttBloc();
+  final areaCubit = AreaCubit(mqttBloc: mqtt);
+
+  areaCubit.emit(SimplEntityMap<SimplContainer>.from({'A1': fakeContainer}));
+  final cubit = AreaViewCubit(areaCubit: areaCubit, /* ... */);
+  await _flush();
+
+  expect(cubit.state['A1'], isNotNull);
+
+  await cubit.close();
+  await areaCubit.close();
+  await mqtt.close();
+});
+```
+
+Use when: the package has no `bloc_test` dev dependency (check `pubspec.yaml`), or the sequence under test is a multi-step state cascade where `blocTest`'s `expect: () => [...]` list becomes unreadable.
+
+### Style B — `blocTest` (used where `bloc_test` is already a dev dep)
+
+```dart
+blocTest<AreaViewCubit, SimplEntityMap<AreaView>>(
+  'when area arrives then view is emitted',
+  build: () => AreaViewCubit(
+    areaCubit: areaCubit,
+    demandCubit: demandCubit,
+    /* ... */
+  ),
+  act: (cubit) => areaCubit.emit({'A1': fakeContainer}.lock),
+  expect: () => [
+    isA<SimplEntityMap<AreaView>>()
+      .having((m) => m['A1'], 'A1', isNotNull),
+  ],
+);
+```
+
+Use when: the package already depends on `bloc_test`, **and** the scenario is a single discrete transition.
+
+**Don't add `bloc_test` to a package that doesn't have it** just to write one test. Use style A.
+
+## Mocks
+
+- Prefer `mocktail` with typed fakes (`class _MockX extends Mock implements X {}`).
+- Register fallbacks via `registerFallbackValue` for custom types passed to `any()`.
+- Verify only behavior that matters — not every intermediate call.
+
+## Async hygiene
+
+- No `Future.delayed(Duration(milliseconds: N))` to "wait for UI". Use `pump` / `pumpAndSettle` with a bounded timeout, or `_flush()` for cubit cascades.
+- For streams with timers, drive via `fakeAsync` or explicit controller emissions.
+- Always drain pending microtasks at the end of async test steps if state cascades.
+
+## Canonical example
+
+See `flo/test/areas/application/listeners/area_view_cubit_test.dart` — mock MQTT bloc, setup/teardown, `_flush()` helper, explicit state assertions. This is the reference.
+
+## Fixtures
+
+- Keep close to tests — `test/fixtures/` next to the test folder.
+- Rebuild JSON object mothers when models change. Stale fixtures cause silent green tests. See `simpl/09-simpl-testing` for the SIMPL `object_json_mother/` convention.

@@ -1,0 +1,111 @@
+---
+description: "SIMPL color tokens, opacity classes, SimplIconData/View, prefer Simpl widgets over native"
+globs: ["flo/lib/**/*.dart"]
+---
+
+# SIMPL color and icon system
+
+## Colors
+
+```dart
+// ✅ base colors
+SimplColors.primary
+SimplColors.surface
+SimplColors.onSurface
+SimplColors.error
+
+// ✅ opacity variants (const, no runtime allocation)
+SimplPrimary.opacity05    // 50%
+SimplSurface.opacity04    // 40%
+SimplOnSurface.opacity07  // 70%
+```
+
+### Anti-patterns
+
+```dart
+// ❌ runtime allocation
+SimplColors.primary.withOpacity(0.5)
+
+// ❌ hardcoded
+Color(0xFF4095C4)
+
+// ❌ legacy uppercase
+SimplColors.PRIMARY_OPACITY_05
+
+// ✅ const opacity class
+SimplPrimary.opacity05
+```
+
+Each `Simpl{Color}` class defines RGB once; all opacity variants are `static const` derived from it. Change the color in one place → all opacities update.
+
+## Icons
+
+Data and presentation are separate:
+
+- `SimplIconData` (no color, `const`) — pure data.
+- `SimplIconView` (renders) — resolves color at render time.
+
+```dart
+SimplIconView(icon: SimplSolidIconInstances.robot)
+SimplIconView(
+  icon: SimplSolidIconInstances.robot,
+  config: SimplIconViewConfig(color: SimplColors.error),
+)
+```
+
+Instance entry points are `SimplSolidIconInstances` and `SimplDuoIconInstances` — **not** `SimplSolidIconData.X` / `SimplDuoIconData.X`. That's what `flo/lib/**` uses.
+
+Color resolution: `config.color` → `IconTheme.of(context).color` → `SimplColors.onSurface`.
+
+### Sizes
+
+Size is part of `SimplIconViewConfig`, not a named constructor:
+
+```dart
+SimplIconView(
+  icon: SimplSolidIconInstances.robot,
+  config: SimplIconViewConfig(size: SimplIconSize.medium),
+)
+```
+
+There are **no** `SimplIconView.small()` / `.medium()` / `.large()` constructors. Pass size through `config`.
+
+### Icon data types
+
+| Type | Use | Example |
+|---|---|---|
+| `solid` | Single glyph font | `SimplSolidIconInstances.robot` |
+| `duo` | Two-layer | `SimplDuoIconInstances.robot` |
+| `svg` | SVG asset | `SimplIconData.svg(asset: ...)` |
+| `vec` | Compiled SVG | `SimplIconData.vec(asset: ...)` |
+
+## Simpl > native (ALWAYS)
+
+**Rule**: always prefer `Simpl*` widgets over native Flutter when available.
+
+Quick replacements:
+
+| Native | Simpl |
+|---|---|
+| `Text` + `TextStyle` | `SimplText` + `SimplTextStyles.*` |
+| `FloatingActionButton` | `SimplFloatingActionButton` |
+| `ElevatedButton` | `SimplButton` |
+| `IconButton` | `SimplIconButton` |
+| `Icon(Icons.*)` | `SimplIconView` + `SimplSolidIconInstances.*` |
+| `Card` | `SimplCard` |
+| `CircularProgressIndicator` | `SimplCircularIndicator.{size}()` |
+| `TextField` | `SimplTextFormField` |
+| `showDialog` | `SimplDialog.showSimplDialog()` |
+
+**Full catalog** (typography, buttons, surfaces, inputs, overlays, loading, app structure, animation, forms, map): [`.cursor/docs/paradius/simpl-widget-catalog.md`](.cursor/docs/paradius/simpl-widget-catalog.md).
+
+### When no Simpl widget exists → ASK
+
+```
+"I need [X]. I don't see a Simpl widget for this.
+ - Is there one I'm missing?
+ - Should I use native Flutter here?
+ - Is this common enough to warrant creating a Simpl widget?"
+```
+
+Native is acceptable for: icons missing from `SimplSolidIconData`, third-party widget requirements, platform-specific functionality. **Always ASK first** if unsure.

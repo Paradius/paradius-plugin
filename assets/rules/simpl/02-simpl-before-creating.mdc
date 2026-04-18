@@ -1,0 +1,65 @@
+---
+description: "SIMPL pre-flight — explore existing infrastructure before creating new files"
+globs: ["flo/lib/**/*.dart"]
+---
+
+# SIMPL: before creating
+
+## Exploration checklist
+
+Before proposing any new file/folder/cubit/widget:
+
+1. Read the relevant `AppProvider` / `BlocProvider` — what's already in context?
+2. Does the cubit/widget you need already exist under a different name? `Grep` the folder.
+3. How do similar features (e.g., `robots/` vs `containers/`) solve the same problem?
+4. Does `simpl-flutter-*` already provide this? Check widget catalog: `.cursor/docs/paradius/simpl-widget-catalog.md`.
+
+## Placement check
+
+| Creating something for... | Goes in |
+|---|---|
+| Entity X (robot, container, area) | `flo/lib/{entity}/` |
+| Used by 2+ contexts | `flo/lib/shared/` |
+| Used by 2+ apps | `simpl-flutter-*` package |
+
+## Type check
+
+| Artifact | Rule | Key question |
+|---|---|---|
+| User action | `10-simpl-flow-patterns` | Simple? Bifurcated? Type-specific? |
+| User-facing page | `01-simpl-architecture` | Has private `_cards/`, `_layout/`? |
+| Cubit | `04-simpl-state` + `12-simpl-decision-trees` | Producer or Transformer? |
+| Widget | `05-simpl-widgets` | SliceSelector? CommandConsumer? |
+| Model | `07-simpl-models` | Backend or view? Tests? |
+
+## Red flags — STOP if you see these
+
+| Red flag | Fix |
+|---|---|
+| Generic names (`*Manager`, `*Helper`, `*Utils`) | Be specific: `RobotStateIndicator` |
+| Flow outside entity's context | Move to that context |
+| `context.watch` | `context.select` or `SliceSelectorWidget` |
+| Cross-context without barrel | `import 'package:flo/containers/containers.dart'` |
+| Cubit with manual `upsert()` on derived data | Use `SimplViewCoordinator` |
+| Native `FloatingActionButton`, `Icon`, `CircularProgressIndicator`, `Text` | `SimplFloatingActionButton`, `SimplIconView`, `SimplCircularIndicator`, `SimplText` |
+| `.withOpacity()` | `Simpl{Color}.opacity{XX}` |
+
+## Philosophy: refactor > workaround
+
+> La solución rarísima vez es un workaround. Generalmente es un refactor para llegar a conceptos más pulidos.
+
+**Workaround thinking**: add query param, create `PendingFocusCubit`, pass callback through navigation.
+**Refactor thinking**: the root-level provider could register this, and the API works from anywhere. Result: cleaner API.
+
+## Stop-and-ask moments
+
+- No Simpl widget exists for your UI need
+- Creating something that "feels standard" — is there already a Simpl solution?
+- About to use a native widget
+- Creating a cubit/widget/model that doesn't match existing patterns
+
+When in doubt → **ASK the user**. Don't guess.
+
+## Post-work: flo_dev
+
+A feature is not complete until it can be validated in `flo_dev`. See `09-simpl-testing` for the checklist.

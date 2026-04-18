@@ -1,0 +1,166 @@
+---
+description: "Widgets — no widget-returning functions, Stateless by default, rebuild scope"
+globs: ["**/*.dart"]
+---
+
+# Flutter widgets (hard)
+
+## Rule 1 — NEVER return a Widget from a helper function
+
+Widget helpers as functions are a bug factory. They break:
+
+- element identity across rebuilds (no widget → no key → no diffing)
+- `const` propagation (functions can't be `const`)
+- devtools widget tree inspection
+- reusability (can't be extended, can't be subclassed)
+- rebuild scoping (the whole parent rebuilds because the function is just called inline)
+
+```dart
+// ❌ helper method returning a Widget
+class MyPage extends StatelessWidget {
+  Widget _buildHeader(BuildContext context) => const Text('Hello');
+  Widget _buildBody() => const Text('Body');
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [_buildHeader(context), _buildBody()],
+  );
+}
+
+// ❌ top-level widget helper function
+Widget buildEmptyState(String message) => Center(child: Text(message));
+
+// ✅ private StatelessWidget class — same file, underscore-prefixed
+class _Header extends StatelessWidget {
+  const _Header();
+
+  @override
+  Widget build(BuildContext context) => const Text('Hello');
+}
+
+class _Body extends StatelessWidget {
+  const _Body();
+
+  @override
+  Widget build(BuildContext context) => const Text('Body');
+}
+
+class MyPage extends StatelessWidget {
+  const MyPage({super.key});
+
+  @override
+  Widget build(BuildContext context) => const Column(
+    children: [_Header(), _Body()],
+  );
+}
+```
+
+Exception: `Builder` / `LayoutBuilder` / `BlocBuilder`-style widgets whose API is a callback. That's not "returning a widget from a helper" — that's the widget's contract.
+
+## Rule 2 — `StatelessWidget` by default
+
+`StatefulWidget` is a last resort. If state can live in a Bloc/Cubit, it **must** live in a Bloc/Cubit.
+
+| Use `StatefulWidget` when | Use a Bloc/Cubit instead when |
+|---|---|
+| Hosting an `AnimationController` / `TickerProvider`. | Persisting form / selection / filter state. |
+| Managing a `TextEditingController` / `FocusNode` lifecycle tied to a single widget. | Any state read by siblings or children. |
+| Subscribing to a `Stream` that must be cancelled on dispose of this widget. | Any state that survives widget rebuilds. |
+| Integrating with an imperative third-party SDK that needs `initState`/`dispose`. | Any state that gets tested or asserted on. |
+
+If you can't justify `StatefulWidget` with one of the left-column reasons, it's wrong.
+
+## Rule 3 — Constructor and key hygiene
+
+- Every widget has a `const` constructor when possible (`prefer_const_constructors_in_immutables`).
+- Every public widget takes `super.key` (`use_key_in_widget_constructors`). Private (`_Foo`) widgets usually don't need it.
+- `child` / `children` go **last** in constructors (`sort_child_properties_last`).
+
+```dart
+// ✅
+class UserCard extends StatelessWidget {
+  const UserCard({
+    required this.user,
+    this.onTap,
+    super.key,
+  });
+
+  final User user;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    // ...
+  }
+}
+```
+
+## Rule 4 — Rebuild scope
+
+- Mark every stable subtree `const`. `const` widgets are immortal — they never rebuild.
+- Subscribe narrowly: `BlocSelector`, `context.select`, scoped `BlocBuilder`. Never `context.watch` a large aggregate to read one field.
+- Extract any subtree used >1 time or >20 lines into its own widget. See rule 1 for how.
+
+```dart
+// ❌ parent rebuilds on any bloc state change
+@override
+Widget build(BuildContext context) {
+  final state = context.watch<UserCubit>().state;
+  return Column(children: [
+    Text(state.name),           // only this cares about name
+    const ExpensiveOtherThing(),
+  ]);
+}
+
+// ✅ only the Text subtree rebuilds
+@override
+Widget build(BuildContext context) => const Column(children: [
+  _UserName(),
+  ExpensiveOtherThing(),
+]);
+
+class _UserName extends StatelessWidget {
+  const _UserName();
+  @override
+  Widget build(BuildContext context) {
+    final name = context.select<UserCubit, String>((c) => c.state.name);
+    return Text(name);
+  }
+}
+```
+
+## Rule 5 — Keys (supply only when needed)
+
+Supply `Key`s when:
+- List siblings can reorder.
+- Tabs / `IndexedStack` swap content and state must persist.
+- State must survive reparenting (`GlobalKey`).
+
+Otherwise omit — Flutter's default element reuse is sufficient.
+
+## Rule 6 — Lists and slivers
+
+- `ListView.builder` or slivers for dynamic or long lists. **Never** `ListView(children: list)` for >20 items.
+- Stable keys when items can be reordered.
+
+## Rule 7 — `build` path hygiene
+
+No I/O, no heavy sync work, no unbounded allocations inside `build`:
+
+- No network calls.
+- No `jsonDecode` of large payloads.
+- No allocation of expensive objects that could be held in state.
+
+Hoist expensive work to cubit state (memoized) or isolates. Size image decode targets; cache when the stack supports it.
+
+## Rule 8 — Use `Simpl*` widgets when the project provides them
+
+SIMPL-specific. See `simpl/05-simpl-widgets` + the widget catalog at `.cursor/docs/paradius/simpl-widget-catalog.md`. For non-SIMPL packages: follow whatever the project's design-system package dictates.
+
+## Canonical example
+
+See `flo/lib/robots/robot_detail_page/_cards/_robot_location_card.dart` — private `StatelessWidget` classes, no helper functions, narrow `SliceSelector` subscriptions, `const` everything.
+
+## Diagnostics
+
+Use DevTools timeline when investigating jank. **Fix measured hotspots, not guessed ones.**
