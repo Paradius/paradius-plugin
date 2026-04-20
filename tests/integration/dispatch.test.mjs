@@ -62,8 +62,8 @@ describe("runDispatch", () => {
 
   it("budget cap", async () => {
     const { cwd, assetsDir } = sandbox;
-    const stateFile = join(cwd, ".cursor-session", "budget.json");
-    await mkdir(join(cwd, ".cursor-session"), { recursive: true });
+    const stateFile = join(cwd, ".cursor-session", "budget", "s.json");
+    await mkdir(join(cwd, ".cursor-session", "budget"), { recursive: true });
     const budget = new Budget(stateFile, { sessionId: "s", caps: { max_dispatches_session: 1 } });
     await budget.load();
     await budget.increment("implementer", { input: 0, output: 0, cacheRead: 0 });

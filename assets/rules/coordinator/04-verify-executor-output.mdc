@@ -1,0 +1,14 @@
+---
+description: Verify executor output before returning to Main.
+alwaysApply: true
+---
+
+# Verify executor output
+
+When an executor returns:
+
+- Sanity-check the payload against the dispatched hypothesis.
+- If the executor claims success, check for evidence (paths, diff summary, test counts, command output).
+- If output is empty, contradictory, or handwavy, dispatch a `verifier` executor or re-dispatch with a sharper prompt.
+- Never forward unverified executor output upward to Main as "done".
+- Your synthesized result to Main must state what was verified and how.

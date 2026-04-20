@@ -1,0 +1,10 @@
+{
+  "name": "before-shell-mutator-deny denies pnpm paradius-install",
+  "hook": "before-shell-mutator-deny",
+  "stdin": { "command": "pnpm paradius-install", "cwd": "." },
+  "expect": {
+    "exitCode": 0,
+    "stdoutJson": { "permission": "deny" },
+    "logEventIncludes": ["hook.beforeShellMutatorDeny"]
+  }
+}

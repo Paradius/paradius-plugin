@@ -8,8 +8,8 @@ export const DispatchInputSchema = z.object({
   task: z.string().min(1),
   context: z.array(z.string()).optional(),
   profile: z.enum(PROFILES).optional(),
-  budget_tokens: z.number().positive().optional(),
   timeout_ms: z.number().positive().optional(),
+  subtaskId: z.string().min(1).optional(),
 });
 
 export const DispatchErrorCodeSchema = z.enum([
@@ -32,6 +32,20 @@ export const DispatchOutputSchema = z.object({
   tool_calls: z.number(),
   breadcrumb_path: z.string(),
   error: z.object({ code: DispatchErrorCodeSchema, message: z.string() }).optional(),
+  plan: z
+    .object({
+      path: z.string().min(1),
+      subtasks: z
+        .array(
+          z.object({
+            id: z.string().min(1),
+            title: z.string().min(1),
+          }),
+        )
+        .min(1),
+    })
+    .optional(),
+  decisions: z.array(z.string().min(1)).optional(),
 });
 
 export type DispatchInput = z.infer<typeof DispatchInputSchema>;

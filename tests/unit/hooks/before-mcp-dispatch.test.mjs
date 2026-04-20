@@ -85,8 +85,10 @@ describe("before-mcp-dispatch", () => {
       tokens_accumulated: { input: 0, output: 0, cacheRead: 0 },
       caps: { max_dispatches_session: 1, max_tokens_warning: 500_000 },
       per_role_counts: {},
+      dispatches: [],
     };
-    await writeFile(join(cwd, ".cursor-session/budget.json"), JSON.stringify(bud));
+    await mkdir(join(cwd, ".cursor-session/budget"), { recursive: true });
+    await writeFile(join(cwd, ".cursor-session/budget/unknown.json"), JSON.stringify(bud));
     const { out } = await run(envelope("explore", "anything"), { PARADIUS_CWD: cwd });
     const parsed = JSON.parse(out.trim());
     assert.equal(parsed.permission, "deny");

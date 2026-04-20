@@ -1,10 +1,17 @@
 import { readFile } from "node:fs/promises";
-import { type BudgetState, BudgetStateSchema } from "../config/budget.js";
+import { type BudgetState, BudgetStateSchema, getBudgetPath } from "../config/budget.js";
+import { InvalidRoleError, resolveRole } from "../config/roles/index.js";
 import type { DispatchOutput } from "../dispatcher/types.js";
 import { emit, emitError, readStdinJson } from "../lib/hook-io.js";
 import { appendLog } from "../lib/logger.js";
+import { estimateTokens } from "../lib/token-estimate.js";
 
 const HOOK = "after-mcp-dispatch";
+
+const RESULT_TOKEN_BUDGET = {
+  coordinator: 2000,
+  executor: 2000,
+} as const;
 
 interface Envelope {
   tool_name?: string;
@@ -27,6 +34,32 @@ async function readBudget(path: string): Promise<BudgetState | null> {
   }
 }
 
+function applyResultTokenCap(
+  resultText: string,
+  tier: keyof typeof RESULT_TOKEN_BUDGET,
+):
+  | { kind: "ok"; text: string }
+  | { kind: "warn"; text: string; elidedTokens: number }
+  | { kind: "fail"; estTokens: number; ceiling: number } {
+  const budget = RESULT_TOKEN_BUDGET[tier];
+  const est = estimateTokens(resultText);
+  const hardFailCeil = budget * 1.5;
+  if (est > hardFailCeil) {
+    return { kind: "fail", estTokens: est, ceiling: hardFailCeil };
+  }
+  if (est <= budget) {
+    return { kind: "ok", text: resultText };
+  }
+  const maxChars = budget * 4;
+  const truncated = resultText.slice(0, maxChars);
+  const elidedTokens = Math.max(0, est - estimateTokens(truncated));
+  return {
+    kind: "warn",
+    text: `${truncated}\n\n[TRUNCATED_BY_PARADIUS: ${elidedTokens} tokens elided]`,
+    elidedTokens,
+  };
+}
+
 async function main(): Promise<void> {
   try {
     const input = await readStdinJson<Envelope>();
@@ -44,30 +77,73 @@ async function main(): Promise<void> {
       return;
     }
 
-    const bud = await readBudget(`${cwd}/.cursor-session/budget.json`);
+    let tier: keyof typeof RESULT_TOKEN_BUDGET = "executor";
+    try {
+      tier = resolveRole(role).tier;
+    } catch (err) {
+      if (!(err instanceof InvalidRoleError)) throw err;
+    }
+
+    const cap = applyResultTokenCap(parsed.result ?? "", tier);
+    if (cap.kind === "fail") {
+      await appendLog(HOOK, cwd, {
+        role,
+        decision: "token-cap-fail",
+        est_tokens: cap.estTokens,
+        ceiling: cap.ceiling,
+        tier,
+      });
+      emit({
+        permission: "deny",
+        user_message: `Paradius: MCP result exceeds token budget (~${cap.estTokens} est. tokens; max ~${Math.floor(cap.ceiling)}).`,
+        agent_message:
+          "Paradius blocked returning this dispatch result: estimated tokens exceed the nested output cap. Narrow the task or split work.",
+      });
+      return;
+    }
+
+    let outgoingOutput = input.tool_output;
+    if (cap.kind === "warn") {
+      const next: DispatchOutput = { ...parsed, result: cap.text };
+      outgoingOutput = JSON.stringify(next);
+      await appendLog(HOOK, cwd, {
+        role,
+        decision: "token-cap-warn",
+        elided_tokens: cap.elidedTokens,
+        tier,
+      });
+    }
+
+    const sessionId = process.env.PARADIUS_SESSION_ID ?? "unknown";
+    const bud = await readBudget(getBudgetPath(cwd, sessionId));
     const used = bud?.dispatches_count ?? 0;
-    const cap = bud?.caps.max_dispatches_session ?? 0;
+    const capDisp = bud?.caps.max_dispatches_session ?? 0;
     const tokens = tokenTotal(bud);
     const tokenCap = bud?.caps.max_tokens_warning ?? 0;
 
-    const durationS = (parsed.duration_ms / 1000).toFixed(1);
-    const errPart = parsed.error ? ` error=${parsed.error.code}` : "";
+    const nextParsed = JSON.parse(outgoingOutput) as DispatchOutput;
+    const durationS = (nextParsed.duration_ms / 1000).toFixed(1);
+    const errPart = nextParsed.error ? ` error=${nextParsed.error.code}` : "";
     const lines = [
       "[PARADIUS_STATUS]",
-      `dispatched=${role} duration=${durationS}s tokens=${parsed.usage.input}in/${parsed.usage.output}out`,
-      `budget=${used}/${cap} dispatches, ~${Math.round(tokens / 1000)}K/${Math.round(tokenCap / 1000)}K tokens`,
-      `last_breadcrumb=${parsed.breadcrumb_path}`,
-      `ok=${parsed.ok}${errPart}`,
+      `dispatched=${role} duration=${durationS}s tokens=${nextParsed.usage.input}in/${nextParsed.usage.output}out`,
+      `budget=${used}/${capDisp} dispatches, ~${Math.round(tokens / 1000)}K/${Math.round(tokenCap / 1000)}K tokens`,
+      `last_breadcrumb=${nextParsed.breadcrumb_path}`,
+      `ok=${nextParsed.ok}${errPart}`,
       "[/PARADIUS_STATUS]",
     ].join("\n");
 
     await appendLog(HOOK, cwd, {
       role,
-      ok: parsed.ok,
-      duration_ms: parsed.duration_ms,
-      usage: parsed.usage,
+      ok: nextParsed.ok,
+      duration_ms: nextParsed.duration_ms,
+      usage: nextParsed.usage,
+      token_cap: cap.kind,
     });
-    emit({ additional_context: lines });
+    emit({
+      tool_output: outgoingOutput,
+      additional_context: lines,
+    });
   } catch (err) {
     emitError(HOOK, err, false);
   }

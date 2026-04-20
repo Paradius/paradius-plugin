@@ -9,11 +9,20 @@ import { pathExists, readFirstLine } from "../../lib/fs-utils.js";
 export const PROFILES = ["simpl", "core"] as const;
 export type ProfileName = (typeof PROFILES)[number];
 
-export type DetectionSource = "env" | "marker" | "default";
+export type DetectionSource = "input" | "env" | "marker" | "default";
 
 export interface ProfileDetection {
   profile: ProfileName;
   source: DetectionSource;
+}
+
+/**
+ * Callers may pass an explicit `profile` in DispatchInput. When present, it
+ * takes priority over env/marker detection. `resolveProfile` centralises the
+ * precedence so `session.ts` and hooks agree.
+ */
+export interface ProfileResolutionInput {
+  profile?: ProfileName;
 }
 
 function isProfileName(value: string): value is ProfileName {
@@ -42,4 +51,23 @@ export async function detectProfile(
   }
 
   return { profile: "core", source: "default" };
+}
+
+/**
+ * Resolve which profile to use for a dispatch.
+ *
+ * Priority: `input.profile` (explicit override) > `PARADIUS_PROFILE` env
+ * > `.paradius-profile` marker > default `core`.
+ *
+ * Tests live in `tests/unit/profiles-resolve.test.mjs`.
+ */
+export async function resolveProfile(
+  input: ProfileResolutionInput,
+  cwd: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<ProfileDetection> {
+  if (input.profile && isProfileName(input.profile)) {
+    return { profile: input.profile, source: "input" };
+  }
+  return detectProfile(cwd, env);
 }

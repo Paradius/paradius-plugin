@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync } from "node:fs";
 import { chmod } from "node:fs/promises";
 import { readdir } from "node:fs/promises";
 import path, { join } from "node:path";
@@ -18,6 +18,7 @@ const hooks = [
   "pre-tool-task-deny",
   "before-mcp-dispatch",
   "after-mcp-dispatch",
+  "before-shell-mutator-deny",
   "before-shell-agent-deny",
   "before-read-file-secrets",
   "pre-compact-warn",
@@ -70,8 +71,11 @@ function ensureOutDirs() {
   mkdirSync("dist/config/roles", { recursive: true });
   mkdirSync("dist/config/workspace", { recursive: true });
   mkdirSync("dist/lib", { recursive: true });
+  mkdirSync("dist/roles/plugin-updater", { recursive: true });
   mkdirSync("dist/dispatcher", { recursive: true });
   mkdirSync("dist/bin", { recursive: true });
+  mkdirSync("dist/cli", { recursive: true });
+  mkdirSync("dist/dashboard", { recursive: true });
 }
 
 /**
@@ -97,8 +101,35 @@ export async function buildAll(options = {}) {
         ...base,
         plugins,
         banner: { js: "#!/usr/bin/env node\n" },
+        entryPoints: ["src/cli/metrics-cmd.ts"],
+        outfile: "dist/cli/metrics-cmd.mjs",
+      },
+      {
+        ...base,
+        plugins,
+        banner: { js: "#!/usr/bin/env node\n" },
+        entryPoints: ["src/cli/analytics-cmd.ts"],
+        outfile: "dist/cli/analytics-cmd.mjs",
+      },
+      {
+        ...base,
+        plugins,
+        entryPoints: ["src/dashboard/server.ts"],
+        outfile: "dist/dashboard/server.mjs",
+      },
+      {
+        ...base,
+        plugins,
+        banner: { js: "#!/usr/bin/env node\n" },
         entryPoints: ["src/bin/sync-docs.ts"],
         outfile: "dist/bin/sync-docs.mjs",
+      },
+      {
+        ...base,
+        plugins,
+        banner: { js: "#!/usr/bin/env node\n" },
+        entryPoints: ["src/bin/attach.ts"],
+        outfile: "dist/bin/attach.mjs",
       },
       {
         ...base,
@@ -109,7 +140,11 @@ export async function buildAll(options = {}) {
       {
         ...base,
         plugins,
-        entryPoints: ["src/mcp-server/tools/paradius-dispatch.ts"],
+        entryPoints: [
+          "src/mcp-server/tools/paradius-dispatch.ts",
+          "src/mcp-server/tools/paradius-recover.ts",
+          "src/mcp-server/tools/paradius-session-complete.ts",
+        ],
         outbase: "src/mcp-server",
         outdir: "dist/mcp-server",
         outExtension: { ".js": ".mjs" },
@@ -156,10 +191,21 @@ export async function buildAll(options = {}) {
           "src/lib/breadcrumb.ts",
           "src/lib/session-state.ts",
           "src/lib/atomic-write.ts",
+          "src/lib/file-lock.ts",
+          "src/lib/command-classifier.ts",
+          "src/lib/shell-mutator-policy.ts",
           "src/lib/docs-sync.ts",
           "src/lib/hook-io.ts",
           "src/lib/intent-classify.ts",
           "src/lib/askq-gate.ts",
+          "src/lib/token-estimate.ts",
+          "src/lib/nested-opus-guard.ts",
+          "src/lib/plugin-repo.ts",
+          "src/lib/attachment-store.ts",
+          "src/lib/session-reconstruction.ts",
+          "src/lib/session-complete.ts",
+          "src/lib/metrics-queries.ts",
+          "src/roles/plugin-updater/index.ts",
         ],
         outbase: "src",
         outdir: "dist",
@@ -168,11 +214,22 @@ export async function buildAll(options = {}) {
       {
         ...base,
         plugins,
+        banner: { js: "#!/usr/bin/env node\n" },
+        entryPoints: ["src/dispatcher/run.ts"],
+        outfile: "dist/dispatcher/run.mjs",
+      },
+      {
+        ...base,
+        plugins,
         entryPoints: [
           "src/dispatcher/types.ts",
           "src/dispatcher/print-types.ts",
+          "src/dispatcher/spawn.ts",
           "src/dispatcher/print-client.ts",
+          "src/dispatcher/record.ts",
+          "src/dispatcher/replay.ts",
           "src/dispatcher/print-session.ts",
+          "src/dispatcher/extract-plan.ts",
           "src/dispatcher/permissions.ts",
           "src/dispatcher/events.ts",
           "src/dispatcher/prompt.ts",
@@ -189,6 +246,10 @@ export async function buildAll(options = {}) {
     for (const opts of allBuildOptions()) {
       await esbuild.build(opts);
     }
+    copyFileSync(
+      join(process.cwd(), "src/dashboard/index.html"),
+      join(process.cwd(), "dist/dashboard/index.html"),
+    );
     await chmodDistMjs("dist");
     return;
   }

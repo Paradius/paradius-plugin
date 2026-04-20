@@ -1,373 +1,166 @@
 ---
 name: "test-driven-development"
-description: "Use when implementing any feature or bugfix, before writing implementation code"
+description: "Use when implementing any feature, bugfix, or behavior change, before writing implementation code. Enforces RED-GREEN-REFACTOR with falsifiable tests, and binds the planner / implementer / review-gates chain to test-first discipline."
 ---
 
-# Test-Driven Development (TDD)
+# Test-Driven Development
 
-## Overview
+<HARD-GATE>
+No production code is written before a test that can fail has been authored and observed failing for the reason the new code is meant to address.
 
-Write the test first. Watch it fail. Write minimal code to pass.
+This gate fires at TWO points in the Paradius dispatch chain:
 
-**Core principle:** If you didn't watch the test fail, you don't know if it tests the right thing.
+- **Planner (coordinator tier):** every subtask of the plan MUST start with a concrete failing-test step. A plan that lists implementation steps without a preceding "write failing test" step is rejected at Gate 2 of `brainstorming`.
+- **Implementer (executor tier):** MUST run the failing test in the current message BEFORE writing any implementation. "Obvious fix" is not an override.
 
-**Violating the letter of the rules is violating the spirit of the rules.**
+Violating either point is a compliance failure. No exceptions. No overrides.
+</HARD-GATE>
 
-## When to Use
+<FORBIDDEN-VOCABULARY>
+The following rationalizations are forbidden when deciding whether to write a test first:
 
-**Always:**
-- New features
-- Bug fixes
-- Refactoring
-- Behavior changes
+**trivial, straightforward, s-i-m-p-l-e, quick, easy, minor, single, just, only, obvious, clearly, surely**
 
-**Exceptions (ask your human partner):**
-- Throwaway prototypes
-- Generated code
-- Configuration files
-
-Thinking "skip TDD just this once"? Stop. That's rationalization.
+Models use these labels to bypass the RED step. Entry is non-negotiable. The RED step fires for every behavior change. It exits fast when the test is easy to write. Skipping it is not allowed.
+</FORBIDDEN-VOCABULARY>
 
 ## The Iron Law
 
 ```
-NO PRODUCTION CODE WITHOUT A FAILING TEST FIRST
+NO PRODUCTION CODE WITHOUT A FAILING TEST FIRST.
+THE TEST MUST HAVE BEEN OBSERVED FAILING, IN THIS MESSAGE,
+FOR THE REASON THE NEW CODE IS MEANT TO ADDRESS.
 ```
 
-Write code before the test? Delete it. Start over.
+A test that passes on the first run is either testing nothing new (dead test) or asserting the wrong thing (false-positive test). Both are worse than no test.
 
-**No exceptions:**
-- Don't keep it as "reference"
-- Don't "adapt" it while writing tests
-- Don't look at it
-- Delete means delete
-
-Implement fresh from tests. Period.
-
-## Red-Green-Refactor
-
-```dot
-digraph tdd_cycle {
-    rankdir=LR;
-    red [label="RED\nWrite failing test", shape=box, style=filled, fillcolor="#ffcccc"];
-    verify_red [label="Verify fails\ncorrectly", shape=diamond];
-    green [label="GREEN\nMinimal code", shape=box, style=filled, fillcolor="#ccffcc"];
-    verify_green [label="Verify passes\nAll green", shape=diamond];
-    refactor [label="REFACTOR\nClean up", shape=box, style=filled, fillcolor="#ccccff"];
-    next [label="Next", shape=ellipse];
-
-    red -> verify_red;
-    verify_red -> green [label="yes"];
-    verify_red -> red [label="wrong\nfailure"];
-    green -> verify_green;
-    verify_green -> refactor [label="yes"];
-    verify_green -> green [label="no"];
-    refactor -> verify_green [label="stay\ngreen"];
-    verify_green -> next;
-    next -> red;
-}
-```
-
-### RED - Write Failing Test
-
-Write one minimal test showing what should happen.
-
-<Good>
-```typescript
-test('retries failed operations 3 times', async () => {
-  let attempts = 0;
-  const operation = () => {
-    attempts++;
-    if (attempts < 3) throw new Error('fail');
-    return 'success';
-  };
-
-  const result = await retryOperation(operation);
-
-  expect(result).toBe('success');
-  expect(attempts).toBe(3);
-});
-```
-Clear name, tests real behavior, one thing
-</Good>
-
-<Bad>
-```typescript
-test('retry works', async () => {
-  const mock = jest.fn()
-    .mockRejectedValueOnce(new Error())
-    .mockRejectedValueOnce(new Error())
-    .mockResolvedValueOnce('success');
-  await retryOperation(mock);
-  expect(mock).toHaveBeenCalledTimes(3);
-});
-```
-Vague name, tests mock not code
-</Bad>
-
-**Requirements:**
-- One behavior
-- Clear name
-- Real code (no mocks unless unavoidable)
-
-### Verify RED - Watch It Fail
-
-**MANDATORY. Never skip.**
-
-```bash
-npm test path/to/test.test.ts
-```
-
-Confirm:
-- Test fails (not errors)
-- Failure message is expected
-- Fails because feature missing (not typos)
-
-**Test passes?** You're testing existing behavior. Fix test.
-
-**Test errors?** Fix error, re-run until it fails correctly.
-
-### GREEN - Minimal Code
-
-Write the smallest code that passes the test.
-
-<Good>
-```typescript
-async function retryOperation<T>(fn: () => Promise<T>): Promise<T> {
-  for (let i = 0; i < 3; i++) {
-    try {
-      return await fn();
-    } catch (e) {
-      if (i === 2) throw e;
-    }
-  }
-  throw new Error('unreachable');
-}
-```
-Just enough to pass
-</Good>
-
-<Bad>
-```typescript
-async function retryOperation<T>(
-  fn: () => Promise<T>,
-  options?: {
-    maxRetries?: number;
-    backoff?: 'linear' | 'exponential';
-    onRetry?: (attempt: number) => void;
-  }
-): Promise<T> {
-  // YAGNI
-}
-```
-Over-engineered
-</Bad>
-
-Don't add features, refactor other code, or "improve" beyond the test.
-
-### Verify GREEN - Watch It Pass
-
-**MANDATORY.**
-
-```bash
-npm test path/to/test.test.ts
-```
-
-Confirm:
-- Test passes
-- Other tests still pass
-- Output pristine (no errors, warnings)
-
-**Test fails?** Fix code, not test.
-
-**Other tests fail?** Fix now.
-
-### REFACTOR - Clean Up
-
-After green only:
-- Remove duplication
-- Improve names
-- Extract helpers
-
-Keep tests green. Don't add behavior.
-
-### Repeat
-
-Next failing test for next feature.
-
-## Good Tests
-
-| Quality | Good | Bad |
-|---------|------|-----|
-| **Minimal** | One thing. "and" in name? Split it. | `test('validates email and domain and whitespace')` |
-| **Clear** | Name describes behavior | `test('test1')` |
-| **Shows intent** | Demonstrates desired API | Obscures what code should do |
-
-## Why Order Matters
-
-**"I'll write tests after to verify it works"**
-
-Tests written after code pass immediately. Passing immediately proves nothing:
-- Might test wrong thing
-- Might test implementation, not behavior
-- Might miss edge cases you forgot
-- You never saw it catch the bug
-
-Test-first forces you to see the test fail, proving it actually tests something.
-
-**"I already manually tested all the edge cases"**
-
-Manual testing is ad-hoc. You think you tested everything but:
-- No record of what you tested
-- Can't re-run when code changes
-- Easy to forget cases under pressure
-- "It worked when I tried it" ≠ comprehensive
-
-Automated tests are systematic. They run the same way every time.
-
-**"Deleting X hours of work is wasteful"**
-
-Sunk cost fallacy. The time is already gone. Your choice now:
-- Delete and rewrite with TDD (X more hours, high confidence)
-- Keep it and add tests after (30 min, low confidence, likely bugs)
-
-The "waste" is keeping code you can't trust. Working code without real tests is technical debt.
-
-**"TDD is dogmatic, being pragmatic means adapting"**
-
-TDD IS pragmatic:
-- Finds bugs before commit (faster than debugging after)
-- Prevents regressions (tests catch breaks immediately)
-- Documents behavior (tests show how to use code)
-- Enables refactoring (change freely, tests catch breaks)
-
-"Pragmatic" shortcuts = debugging in production = slower.
-
-**"Tests after achieve the same goals - it's spirit not ritual"**
-
-No. Tests-after answer "What does this do?" Tests-first answer "What should this do?"
-
-Tests-after are biased by your implementation. You test what you built, not what's required. You verify remembered edge cases, not discovered ones.
-
-Tests-first force edge case discovery before implementing. Tests-after verify you remembered everything (you didn't).
-
-30 minutes of tests after ≠ TDD. You get coverage, lose proof tests work.
-
-## Common Rationalizations
-
-| Excuse | Reality |
-|--------|---------|
-| "Too small to test" | Even trivial code breaks. Test takes 30 seconds. |
-| "I'll test after" | Tests passing immediately prove nothing. |
-| "Tests after achieve same goals" | Tests-after = "what does this do?" Tests-first = "what should this do?" |
-| "Already manually tested" | Ad-hoc ≠ systematic. No record, can't re-run. |
-| "Deleting X hours is wasteful" | Sunk cost fallacy. Keeping unverified code is technical debt. |
-| "Keep as reference, write tests first" | You'll adapt it. That's testing after. Delete means delete. |
-| "Need to explore first" | Fine. Throw away exploration, start with TDD. |
-| "Test hard = design unclear" | Listen to test. Hard to test = hard to use. |
-| "TDD will slow me down" | TDD faster than debugging. Pragmatic = test-first. |
-| "Manual test faster" | Manual doesn't prove edge cases. You'll re-test every change. |
-| "Existing code has no tests" | You're improving it. Add tests for existing code. |
-
-## Red Flags - STOP and Start Over
-
-- Code before test
-- Test after implementation
-- Test passes immediately
-- Can't explain why test failed
-- Tests added "later"
-- Rationalizing "just this once"
-- "I already manually tested it"
-- "Tests after achieve the same purpose"
-- "It's about spirit not ritual"
-- "Keep as reference" or "adapt existing code"
-- "Already spent X hours, deleting is wasteful"
-- "TDD is dogmatic, I'm being pragmatic"
-- "This is different because..."
-
-**All of these mean: Delete code. Start over with TDD.**
-
-**Narrow exception:** Configuration-only changes (e.g., wiring an existing widget to a new page, adjusting layout constants) are exempt from strict red-green-refactor. All new behavior, logic, and state management MUST follow TDD.
-
-## Example: Bug Fix
-
-**Bug:** Empty email accepted
-
-**RED**
-```typescript
-test('rejects empty email', async () => {
-  const result = await submitForm({ email: '' });
-  expect(result.error).toBe('Email required');
-});
-```
-
-**Verify RED**
-```bash
-$ npm test
-FAIL: expected 'Email required', got undefined
-```
-
-**GREEN**
-```typescript
-function submitForm(data: FormData) {
-  if (!data.email?.trim()) {
-    return { error: 'Email required' };
-  }
-  // ...
-}
-```
-
-**Verify GREEN**
-```bash
-$ npm test
-PASS
-```
-
-**REFACTOR**
-Extract validation for multiple fields if needed.
-
-## Verification Checklist
-
-Before marking work complete:
-
-- [ ] Every new function/method has a test
-- [ ] Watched each test fail before implementing
-- [ ] Each test failed for expected reason (feature missing, not typo)
-- [ ] Wrote minimal code to pass each test
-- [ ] All tests pass
-- [ ] Output pristine (no errors, warnings)
-- [ ] Tests use real code (mocks only if unavoidable)
-- [ ] Edge cases and errors covered
-
-Can't check all boxes? You skipped TDD. Start over.
-
-## When Stuck
-
-| Problem | Solution |
-|---------|----------|
-| Don't know how to test | Write wished-for API. Write assertion first. Ask your human partner. |
-| Test too complicated | Design too complicated. Streamline the interface. |
-| Must mock everything | Code too coupled. Use dependency injection. |
-| Test setup huge | Extract helpers. Still complex? Refine the design. |
-
-## Debugging Integration
-
-Bug found? Write failing test reproducing it. Follow TDD cycle. Test proves fix and prevents regression.
-
-Never fix bugs without a test.
-
-## Testing Anti-Patterns
-
-When adding mocks or test utilities, read @testing-anti-patterns.md to avoid common pitfalls:
-- Testing mock behavior instead of real behavior
-- Adding test-only methods to production classes
-- Mocking without understanding dependencies
-
-## Final Rule
+## The Red-Green-Refactor Cycle
 
 ```
-Production code → test exists and failed first
-Otherwise → not TDD
+1. RED    — Write the smallest test that captures ONE behavior.
+           Run it. Confirm it FAILS for the expected reason
+           (not a typo, not a missing import, not a wrong assertion).
+2. GREEN  — Write the minimum code that makes the test pass.
+           Run it. Confirm it passes.
+           Run the full suite. Confirm nothing else broke.
+3. REFACTOR — Improve names, remove duplication, tighten types.
+           Re-run the suite after every refactor.
+           If the suite turns red, revert the refactor step
+           (not the implementation).
 ```
 
-No exceptions without your human partner's permission.
+The cycle is atomic per behavior. Each run of the cycle produces one committable unit of work.
+
+## Role-by-role contract
+
+### Planner (Sonnet, coordinator tier)
+
+When writing a plan for `docs/specs/…-plan.md`, the planner MUST:
+
+1. List subtasks in the form `<N>. [RED] ... / <N+1>. [GREEN] ...`. Every implementation step has a preceding RED step.
+2. For each RED step, specify:
+   - Test file path (`tests/unit/<thing>.test.mjs` or equivalent).
+   - One-line description of what the test asserts.
+   - The exact failure message or assertion output that the test is expected to produce before the implementation lands.
+3. For each GREEN step, specify:
+   - The command that proves the new test now passes (`node --test tests/unit/<file>`).
+   - The command that proves the whole suite still passes (`pnpm test`).
+4. Include the **"Not in scope (YAGNI)"** section listing tests / behaviors explicitly omitted.
+
+A plan that violates any of the above is rejected at `brainstorming` Gate 2. The plan is returned to the planner for rework.
+
+### Implementer (Sonnet, executor tier)
+
+When executing a plan step, the implementer MUST:
+
+1. Announce `Starting RED step for: <subtask>`.
+2. Author the test file.
+3. Run it. Capture the exact failure output.
+4. Paste the output verbatim in the response.
+5. If the failure is not for the expected reason, STOP. Fix the test first. Do not write implementation code on a test that failed for the wrong reason.
+6. Only then author the implementation.
+7. Re-run the test. Confirm it passes.
+8. Run the full suite. Confirm nothing else broke.
+9. Announce `Completed GREEN for: <subtask>` with the test output as evidence.
+
+Implementer answers that skip step 3-5 are treated as a failed dispatch and re-dispatched.
+
+### Review-gates (review chain after implementer)
+
+The `review-gates` skill runs two passes after the implementer:
+
+1. **Spec compliance gate** — checks that every plan subtask has a RED step and a GREEN step in the diff, and that the RED step's failure output was captured.
+2. **Code quality gate** — checks the tests themselves for anti-patterns (see `testing-anti-patterns.md`). A test that is brittle, tautological, or implementation-coupled is a blocking finding.
+
+## Falsifiability checklist
+
+Before claiming a test is good, verify all of these:
+
+| Check | Question | Passing criterion |
+|---|---|---|
+| Asserts a concrete value | Does the test assert a specific value, state, or side-effect? | Yes — not `!= null`, not `typeof result === 'object'`. |
+| Would catch a regression | If I delete the implementation, does the test fail? | Yes — run the mutation mentally or actually. |
+| Tests behavior, not shape | Does the test describe what the code does for the user, not how it does it internally? | Yes — renaming an internal method must not break the test. |
+| Single responsibility | Does this test assert ONE behavior? | Yes — if the name needs "and", split it. |
+| Independent | Does this test pass when run in isolation? | Yes — no ordering, no shared state with other tests. |
+| Deterministic | Does this test pass 100 times out of 100? | Yes — no `Date.now`, no `Math.random`, no network. |
+
+A test that fails any check is rewritten before the implementation is touched.
+
+## Common failures and their fixes
+
+| Failure pattern | Symptom | Correct response |
+|---|---|---|
+| Test passes on first run | RED was never observed | DELETE the assertion, re-run (must fail), restore. Or pick a stricter assertion. |
+| Implementation written first | "I already know the shape" | Revert the implementation to git HEAD. Write the test. Observe red. Restore implementation. Confirm green. |
+| Test asserts only shape | `expect(result).toBeDefined()` | Rewrite assertion to the exact expected value or state change. |
+| Test mocks everything | No real code path is exercised | Replace mocks with fakes or real dependencies where affordable. Mock only slow or external systems. |
+| Test uses sleep | `await sleep(100)` | Replace with an explicit wait on the observable condition. |
+| Test fails for wrong reason | Typo, import error | Fix the wrong-reason failure. Re-run. Confirm it now fails for the right reason BEFORE implementing. |
+
+Detailed catalog: `skills/test-driven-development/testing-anti-patterns.md`.
+
+## Regression-fix protocol
+
+When fixing a reported bug:
+
+1. Identify the exact symptom (error message, wrong output, bad state).
+2. Write a test that reproduces the symptom with a concrete assertion.
+3. Run it. Observe it fail for the documented symptom.
+4. Fix the bug.
+5. Re-run the test. Observe green.
+6. **Revert the fix.** Re-run the test. Observe red again. This proves the test actually guards against the bug.
+7. Restore the fix. Re-run. Observe green.
+8. Run the full suite.
+
+This RED → GREEN → RED → GREEN cycle is the only way to prove a regression test works. Skipping step 6 is a compliance failure.
+
+## Red flags — STOP
+
+| Thought | Action |
+|---|---|
+| "I already know this will pass, I'll just write the code" | FORBIDDEN. Write the RED test first. The gate decides. |
+| "The test is obvious, no need to run it red" | FORBIDDEN. Observation of red is mandatory. |
+| "I'll write one test for the whole feature" | Split it. One behavior per test. |
+| "The assertion is good enough for now" | Apply the falsifiability checklist. If any item fails, rewrite. |
+| "The test mocked the method I'm testing" | You are testing the mock. Fix the test. |
+| "It passed locally, I don't need full suite" | FORBIDDEN. Full suite runs on every GREEN. |
+| "The failing output was confusing, I'll skip pasting it" | FORBIDDEN. The output is the proof. Paste it. |
+| "Regression test works, I don't need to revert the fix to check" | FORBIDDEN. RED → GREEN → RED → GREEN is mandatory. |
+
+## Integration with other skills
+
+- **Upstream (`writing-plans`)** — every plan MUST have RED steps interleaved with GREEN steps. Plans without RED steps are rejected at `brainstorming` Gate 2.
+- **Upstream (`brainstorming`)** — Gate 2 of brainstorming rejects plans that do not comply with the structure in "Planner" above.
+- **Downstream (`executing-plans`)** — when a coordinator dispatches `implementer`, the implementer skill body inherits the implementer-role contract in this file.
+- **Downstream (`review-gates`)** — the spec-compliance gate and the code-quality gate both cite this file. A review finding of the form "test missing RED step" MUST cite `skills/test-driven-development/SKILL.md` as the governing skill.
+- **Downstream (`verification-before-completion`)** — the Iron Law here is a strict subset of that skill's Iron Law. You cannot claim a feature is done without fresh RED-GREEN evidence.
+- **Companion:** `testing-anti-patterns.md` — detailed catalog of test-quality failures.
+
+## The Bottom Line
+
+The RED step is not paperwork. It is the only way to know the test works.
+
+Evidence before code. Every time.
+
+This is non-negotiable.

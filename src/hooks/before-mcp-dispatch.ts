@@ -1,10 +1,12 @@
-import { Budget } from "../config/budget.js";
+import { Budget, getBudgetPath } from "../config/budget.js";
 import { InvalidRoleError, resolveRole } from "../config/roles/index.js";
 import type { RoleConfig } from "../config/roles/schema.js";
+import { resolveModelId } from "../config/workspace/models.js";
 import { isConfirmedWithinTtl } from "../lib/askq-gate.js";
 import { emit, emitError, readStdinJson } from "../lib/hook-io.js";
 import { classifyIntent } from "../lib/intent-classify.js";
 import { appendLog } from "../lib/logger.js";
+import { nestedOpusDenyForModelId } from "../lib/nested-opus-guard.js";
 
 const HOOK = "before-mcp-dispatch";
 const ASKQ_TTL_MS = 60_000;
@@ -43,9 +45,24 @@ async function main(): Promise<void> {
       throw err;
     }
 
-    const budgetPath = `${cwd}/.cursor-session/budget.json`;
+    const isNested = Boolean(process.env.PARADIUS_PARENT_DISPATCH_ID?.trim());
+    const modelId = resolveModelId(resolved.model);
+    const opusDeny = isNested ? nestedOpusDenyForModelId(modelId) : null;
+    if (opusDeny) {
+      const reason = opusDeny;
+      await appendLog(HOOK, cwd, { role, task, deny: "NO_OPUS_NESTED", reason });
+      emit({
+        permission: "deny",
+        user_message: `Paradius: ${reason}`,
+        agent_message: reason,
+      });
+      return;
+    }
+
+    const sessionId = process.env.PARADIUS_SESSION_ID ?? "unknown";
+    const budgetPath = getBudgetPath(cwd, sessionId);
     const budget = new Budget(budgetPath, {
-      sessionId: process.env.PARADIUS_SESSION_ID ?? "unknown",
+      sessionId,
     });
     const check = await budget.check(role);
     if (!check.ok) {

@@ -38,7 +38,8 @@ describe("after-mcp-dispatch", () => {
       caps: { max_dispatches_session: 10, max_tokens_warning: 500_000 },
       per_role_counts: { "code-reviewer": 1 },
     };
-    await writeFile(join(cwd, ".cursor-session/budget.json"), JSON.stringify(bud));
+    await mkdir(join(cwd, ".cursor-session/budget"), { recursive: true });
+    await writeFile(join(cwd, ".cursor-session/budget/unknown.json"), JSON.stringify(bud));
     const toolOutput = JSON.stringify({
       ok: true,
       result: "ok",
@@ -58,6 +59,7 @@ describe("after-mcp-dispatch", () => {
     );
     assert.equal(code, 0);
     const parsed = JSON.parse(out.trim());
+    assert.ok(typeof parsed.tool_output === "string");
     assert.match(parsed.additional_context, /\[PARADIUS_STATUS\]/);
     assert.match(parsed.additional_context, /dispatched=code-reviewer/);
     assert.match(parsed.additional_context, /3\/10/);

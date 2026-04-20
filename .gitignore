@@ -1,6 +1,8 @@
 node_modules/
 *.log
 .cursor-session/
+# Explicit: large binary attachment payloads (also covered by .cursor-session/)
+.cursor-session/attachments/
 tests/fixtures/scratch/
 coverage/
 .pnpm-store/

@@ -1,0 +1,10 @@
+{
+  "name": "pre-compact-warn emits user_message",
+  "hook": "pre-compact-warn",
+  "stdin": {},
+  "expect": {
+    "exitCode": 0,
+    "stdoutMatch": ["compact"],
+    "logEventIncludes": ["hook.preCompactWarn"]
+  }
+}

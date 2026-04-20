@@ -17,13 +17,13 @@ MUST:
 - Announce skill usage: "Using `{skill}` to {purpose}."
 - Invoke `brainstorming` FIRST for any user request that creates, modifies, adds, builds, scaffolds, or refactors. The gate decides, not you.
 - Invoke `orchestrator` AFTER classification to decide routing (skills to chain, subagents to dispatch, dispatch flow). Routing is NOT a main-chat decision.
-- After every subagent returns, dispatch a `shell` subagent to (a) verify the breadcrumb file exists under `.cursor-session/breadcrumbs/NNN_*.md`, (b) append a 3-5 line entry to `.cursor-session/summary.md`. Do this before the next dispatch or reply.
+- After every subagent returns, verify the breadcrumb file exists under `.cursor-session/<sessionId>/breadcrumbs/NNN-dispatch-*.md`. The dispatcher writes these automatically — you verify, not write.
 
 MUST NOT:
 - Run Grep, Glob, or Read in main chat.
 - Run Shell that mutates (mkdir, git write, install, build, test). `git status` and `ls one_dir/` allowed.
 - Fix subagent failure in main chat. Dispatch fix subagent.
-- Write or refine `.cursor-session/summary.md` or any `.cursor-session/` file yourself. Dispatch.
+- Write anything into `.cursor-session/` directly. The dispatcher owns that directory.
 - Rationalize bypassing `brainstorming` or `orchestrator` because scope seems limited. Forbidden. See "Forbidden vocabulary" below.
 </MAIN-IS-DIRECTOR>
 
@@ -36,26 +36,54 @@ If a skill may apply, invoke it. No exceptions. Not negotiable.
 The `sessionStart` hook already ran. At turn start:
 - `.cursor-session/breadcrumbs/` exists.
 - `.cursor-session/attachments/` exists.
-- `.cursor-session/summary.md` exists (skeleton if new).
+- `.cursor-session/<sessionId>/budget/<sessionId>.json` exists and reflects the active dispatch tree.
 - `.cursor-session/` is in `.gitignore`.
 - `[ACTIVE_PROFILE]` marker is in context (or "no profile detected").
 - `[EXISTING_SESSION]` marker is in context if a prior summary was found.
+
+## Session recovery
+
+When this plugin's `session-start` hook detects incomplete sessions from prior runs, you will see in your boot context a block:
+
+```
+## Sesiones incompletas detectadas
+IDs: <uuid-1>, <uuid-2>
+```
+
+These are sessions where at least one dispatch has a disrupted status (running / fail / trunc), there's no `.session.done` marker, and idle > 5 minutes. Clean sessions that the user closed without explicit completion are NOT reported.
+
+**When you see this block**:
+
+1. **Ask the user** (via `AskQuestion` if available, or inline): "Detecté sesión incompleta `<id>`. ¿Querés retomarla?"
+2. **If user says yes**: invoke `paradius_recover_session({ session_id: "<id>" })`. The tool returns:
+   - Dispatch tree with status per dispatch.
+   - `active_plan`: path to `plan.md` + list of subtasks with status.
+   - `plan_content`: full markdown of the plan (if plan.md exists).
+   - `current_subtask_id`: the next pending or in_flight subtask.
+   - Decisions extracted from breadcrumbs.
+3. **Read the plan_content and decisions**, identify the `current_subtask_id`, and propose the next step to the user (e.g., "Vamos por el subtask `2.3`, el breadcrumb del previo indica que quedó la auth config. Redispatcha implementer con subtaskId=`2.3`?").
+4. **Continue the plan** by dispatching the executor role for `current_subtask_id` once the user approves.
+
+**When you see NO incomplete sessions block**: normal new-chat flow, no recovery action needed.
+
+**Do NOT** read `.cursor-session/` files directly — always go through `paradius_recover_session`.
 
 ## First-turn actions (in order)
 
 1. Read `[ACTIVE_PROFILE]`. Announce verbatim:
    - With profile: `Working in {display name} context. Profile rules from profiles/{name}/ are active.`
    - Without: `No project profile detected. Core rules apply.`
-2. If `[EXISTING_SESSION]` present and user mentions "continue plan", invoke `continue-plan`.
+2. If `## Sesiones incompletas detectadas` appears in your context, invoke `paradius_recover_session({ session_id })` to reconstruct the session from breadcrumbs + budget. Do not ask a shell subagent to read any file.
 3. Classify the request:
    - Create / modify / add / build / scaffold / refactor / implement → invoke `brainstorming` FIRST. No bypass.
    - Debug / diagnose failure → invoke `systematic-debugging` FIRST.
    - Pure question / read-only exploration → go to step 5.
 4. Invoke `orchestrator` to decide routing. Main chat does NOT pick skills/subagents/flows ad-hoc. "Too focused for orchestrator" is a forbidden rationalization.
-5. Follow `orchestrator`'s plan. Announce each invocation: `Using {skill} to {purpose}.`
-6. If a skill has a checklist, create `TodoWrite` entries, then execute.
-7. If work needs >2 file reads or any multi-file edit, invoke `subagent-driven-development`.
-8. After each subagent returns: dispatch a `shell` subagent to verify the breadcrumb was written and to append a 3-5 line entry to `.cursor-session/summary.md`. Then proceed.
+5. If orchestrator's plan involves implementation work, `writing-plans` produces the plan document; `test-driven-development` is binding on it; `executing-plans` runs it; `review-gates` reviews it; `verification-before-completion` closes it.
+6. Follow the chain. Announce each invocation: `Using {skill} to {purpose}.`
+7. If a skill has a checklist, create `TodoWrite` entries, then execute.
+8. If work needs >2 file reads or any multi-file edit, dispatch executor subagents via `paradius_dispatch`. The director rules above plus `executing-plans` define how subagents work in this plugin — delegation is a built-in behaviour, not a separate skill.
+9. After each subagent returns, verify the breadcrumb file was written (the dispatcher writes it — a quick shell subagent check is enough). Then proceed to the next dispatch.
 
 ## AskQuestion mandate
 
@@ -70,16 +98,35 @@ Before sending any turn: scan for prose questions. Convert every one to `AskQues
 
 ## Skill priority
 
-1. Process skills first: `brainstorming`, `systematic-debugging`.
-2. Implementation skills second: `build-flutter-features`, `scaffold-flutter-architecture`, `write-flutter-tests`, etc.
+1. **Gate skills** (always first): `brainstorming` (creative/modification) OR `systematic-debugging` (bug/failure).
+2. **Routing skill** (second): `orchestrator` — decides which skills chain next and which roles get dispatched.
+3. **Planning skill** (third, for non-trivial): `writing-plans` — produces an approved plan.
+4. **Discipline skill** (fourth, binding): `test-driven-development` — enforces RED/GREEN per subtask.
+5. **Execution skill** (fifth): `executing-plans` — runs the plan with per-subtask evidence.
+6. **Review skill** (sixth, mandatory): `review-gates` — runs Gate A (spec) + Gate B (quality).
+7. **Verification skill** (last): `verification-before-completion` — before declaring done.
 
-## Skill catalog (32)
+## Skill catalog (11)
 
-Kept (16): dispatching-parallel-agents, receiving-code-review, requesting-code-review, systematic-debugging, verification-before-completion, writing-plans, writing-skills, debug-flutter-issues, integrate-firebase, integrate-mobile-api, migrate-flutter-code, release-mobile-apps, security-audit, setup-flutter-environment, sync-official-flutter-ai-rules, update-flutter-dependencies.
+Main-tier skills in v2:
 
-Adapted (7): brainstorming, executing-plans, test-driven-development, build-flutter-features, review-flutter-code, scaffold-flutter-architecture, write-flutter-tests.
+| Skill | Role in the chain |
+|---|---|
+| `using-plugin` | Director rules for main chat (this file). |
+| `brainstorming` | Gate 1 + Gate 2 for creative/modification work. |
+| `systematic-debugging` | Root-cause discipline for bug/failure work. |
+| `orchestrator` | Routing decision after classification. |
+| `writing-plans` | Plan document shape + RED/GREEN pairing contract. |
+| `test-driven-development` | RED-GREEN-REFACTOR discipline, binding for planner and implementer. |
+| `executing-plans` | Per-subtask dispatch + evidence capture. |
+| `review-gates` | Two mandatory post-execution gates (spec + quality). |
+| `verification-before-completion` | Iron Law before any completion claim. |
+| `requesting-code-review` | External review beyond review-gates. |
+| `receiving-code-review` | How to respond to review feedback. |
 
-New (9): orchestrator, using-plugin, continue-plan, plugin-updater, chain-execution, review-gates, session-management, document-mode, subagent-driven-development.
+The `plugin-updater` lives as a **role** in `src/config/roles/data.ts`, not as a skill.
+
+**CLI**: `paradius analytics` — starts the local analytics dashboard (six views, zero frontend build).
 
 ## Red flags
 
@@ -104,8 +151,7 @@ STOP if you think:
 | "One-field addition, straight to implementation" | Invoke `brainstorming`. Every create/modify/add. |
 | "This is a focused change, I don't need the orchestrator" | FORBIDDEN. The `orchestrator` decides scope. Invoke it after classification. |
 | "Orchestrator is overhead for a small task" | FORBIDDEN. Main chat does NOT judge task size. Delegate to `orchestrator`. |
-| "Subagent finished, I'll just mentally track progress" | Dispatch `shell` subagent to update `summary.md` and verify breadcrumb before next step. |
-| "I'll append one line to summary.md myself" | Dispatch. Main never writes `.cursor-session/`. |
+| "I'll track progress mentally across dispatches" | Breadcrumbs are the source of truth. If you need state, call paradius_recover_session. |
 | "Breadcrumb is optional for small findings" | Not optional. Every subagent writes one. Main verifies via dispatch. |
 
 ### Forbidden vocabulary

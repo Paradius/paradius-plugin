@@ -1,0 +1,38 @@
+---
+description: "Kotlin null-safety canon — when !!, lateinit, and platform types are acceptable"
+globs: ["**/*.kt"]
+---
+
+# Kotlin null-safety
+
+## The rule
+
+- **`!!` is a test-case failure.** Every `!!` call must be justified by a structural invariant that the type system cannot express, and the justification belongs in the line above in a comment.
+- **`lateinit var` is an infrastructure concession.** Use only for fields injected by a framework (Spring, JPA, test runners). Forbidden in domain models (`simpl-core-models` style: 0 `lateinit` across `src/main`).
+- **Platform types (`String!`, `MutableList<String!>!`) enter from Java.** Wrap with explicit nullability at the first Kotlin boundary; never propagate.
+
+## Null-safe patterns (Effective Kotlin)
+
+1. **Prefer `requireNotNull(x) { "reason" }`** for invariants that the caller is responsible for (throws `IllegalArgumentException`).
+2. **Prefer `checkNotNull(x) { "reason" }`** for invariants an earlier code path should have established (throws `IllegalStateException`).
+3. **Prefer early return + smart cast** over `?.let { … } ?: run { … }` nested pyramids. `val x = nullable ?: return` is idiomatic.
+4. **Prefer Elvis with a typed default** (`val name = nameOrNull ?: "unknown"`) when the default is cheap and the caller wants a total function.
+5. **`x?.also { … } ?: run { … }`** is only for genuine side-effect asymmetry (logged vs alternate-path). Avoid in pure functions.
+6. **`.orEmpty()`** is the idiomatic non-null default for `String?` / `List?` / `Map?` / `Set?`.
+
+## What ≠ a justification
+
+- "The test passes with `!!`" — not a justification. Write the test that forces the invariant instead.
+- "The caller always passes non-null" — replace with `requireNotNull` at the entry.
+- "Legacy code" — only valid if the commit that introduces the `!!` does not create new usages.
+
+## SIMPL observation for context
+
+- `!!` hits: 1 in `simpl-core-models`, 23 in `simpl-spring-kafka`, 44 in `simpl-spring-redis`, 46 in `simpl-spring-mqtt`, 5 in `simpl-rest-delivery`, 0 in `simpl-rest-gateway`. Domain is clean; I/O libs carry Spring-mandated plumbing (see `kotlin-simpl/01-kotlin-simpl-null-safety.mdc`).
+- `lateinit`: 628 in kafka, 568 in redis, 244 in mqtt, 7 in delivery, 0 in core-models / gateway. Confined to infrastructure.
+
+## Citations
+
+- Synthesis § 1.1 rule 01; form 18 Q4; form 18 candidate rule #1.
+- Effective Kotlin — items on null-safety + "Use nullability as if it were a resource."
+```

@@ -1,0 +1,62 @@
+---
+description: "Kotlin testing canon — what frameworks Kotlin idioms tolerate and what SIMPL uses"
+globs: ["**/*Test.kt", "**/src/test/**/*.kt"]
+---
+
+# Kotlin testing idioms
+
+## The stack (SIMPL)
+
+| Concern | Tool | Version |
+|---|---|---|
+| Runner | JUnit 5 | Boot BOM |
+| Assertions | AssertJ | 3.27.3 |
+| Mocking | Mockito + `mockito-kotlin` | 5.17.0 / 5.4.0 |
+| Architecture | Konsist | 0.17.3 |
+| Awaitility | Awaitility | 4.3.0 |
+| Containers | Testcontainers | 1.20.4 / 1.21.4 |
+
+## What is **not** adopted
+
+- **Kotest** — 0 monorepo hits (form 12 Q2). Do not introduce.
+- **MockK** — 0 in SSS subgraph. Do not introduce without replacing the Mockito baseline across the affected module.
+- **`kotlin-test-junit5`** exists as a bridge only; do not use its assertion syntax when AssertJ is available.
+
+## AssertJ idioms in Kotlin
+
+- Chained fluent assertions: `assertThat(actual).isEqualTo(expected)`. Prefer this over `assertEquals` from JUnit.
+- Soft assertions: `SoftAssertions.assertSoftly { softly -> softly.assertThat(a).isEqualTo(b); softly.assertThat(c).isEqualTo(d) }`.
+- Custom extractors: `assertThat(list).extracting<String> { it.name }.containsExactly("a", "b")`.
+
+## Mockito-Kotlin idioms
+
+- `mock<SomeService>()` over `Mockito.mock(SomeService::class.java)`.
+- `whenever(s.method(any())).thenReturn(x)` (via `mockito-kotlin`) over `Mockito.when` (Kotlin keyword conflict).
+- `argumentCaptor<T>()` + `verify(s).method(capture(captor))`.
+- Never `spy` a `data class` — use a fake or inject a real instance.
+
+## Naming
+
+- Test method names: `\`name describes behavior\``. Backticks permitted. Example: `fun \`publishes event when ticket is created\`()`.
+- Test class: `<SubjectUnderTest>Test`. Integration: `<Subject>IntegrationTest` or `<Subject>IT`.
+
+## Test slices
+
+- `@SpringBootTest` — broad (used widely).
+- `@WebMvcTest` — controller-only (`rgz`, `rgado`).
+- Do not use `@DataJpaTest` / `@DataRedisTest` / `@JsonTest` in the SSS subgraph (0 hits — form 18 Q18).
+
+## Coroutines testing
+
+- `kotlinx-coroutines-test.runTest { }` as the entry — do not use `runBlocking`.
+- `TestScope` advances virtual time via `advanceTimeBy` / `advanceUntilIdle`.
+
+## Property + fuzz testing
+
+- Not adopted in SIMPL. Introducing kotest-property or jqwik requires an ADR.
+
+## Citations
+
+- Synthesis § 1.1 rule 05 + Apéndice B.3; forms 12 + 18 §C; Apéndice C (versions).
+- Knowledge-doc: `paradius-cursor-plugin/assets/docs/paradius/kotlin-spring/testing-conventions.md`.
+```

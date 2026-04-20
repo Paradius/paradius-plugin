@@ -88,6 +88,7 @@ Create `TodoWrite` entries for each applicable step, in order:
 2. Offer visual companion if upcoming questions are genuinely visual. Its own message, no other content.
 3. Remaining clarifying questions via `AskQuestion`. One concern per call.
 4. Propose 2-3 approaches with tradeoffs. Lead with recommendation.
+4.5. **Outlier dispatch** (conditional). IF step 4 produced ≥2 distinct approaches, dispatch the `outlier` role via `paradius_dispatch` with the approaches as context. Outlier returns 2-3 alternative perspectives from different design-pattern categories plus one "outlier take" (non-classical angle). Append outlier's perspectives to the candidate set before presenting the design. Skip if step 4 produced only 1 approach (no divergence to break).
 5. Present design in sections scaled to complexity. `AskQuestion` approve/revise after each section.
 6. Write design doc via subagent to `docs/specs/YYYY-MM-DD-<topic>-design.md`. Commit via subagent.
 7. Spec self-review via subagent: placeholders, contradictions, ambiguity, scope. Fix inline.
@@ -101,11 +102,12 @@ Create `TodoWrite` entries for each applicable step, in order:
 - Every question to user uses `AskQuestion`. Prose questions are forbidden.
 - One concern per `AskQuestion` call.
 - Both gates fire every task. Entry is non-negotiable.
-- Delegate all file exploration to `subagent-driven-development`.
+- Delegate all file exploration to `explore` subagents via `paradius_dispatch`. Main chat does not read files directly during brainstorming.
 - Routing/dispatch plan belongs to `orchestrator`, not main chat.
 - YAGNI. Remove unneeded features. Plan MUST list "Not in scope".
 - Propose 2-3 approaches when tradeoffs exist.
 - Scale design section size to complexity.
+- Outlier fires in step 4.5 when divergence exists (≥2 approaches). Skip when there is only one approach.
 
 ## Visual companion
 
@@ -135,4 +137,4 @@ STOP if you think:
 ## Integration
 
 - Routes to: `orchestrator` for the Gate 2 plan and dispatch.
-- Uses: `subagent-driven-development` for file exploration, `session-management` for attachment saving.
+- Uses: `explore` role via `paradius_dispatch` for file exploration; `outlier` role (step 4.5) for divergent perspectives when ≥2 approaches are on the table.

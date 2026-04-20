@@ -1,0 +1,44 @@
+---
+description: "Spring Boot version + dependency-management baseline (SIMPL)"
+globs: ["**/build.gradle.kts", "**/pom.xml", "**/application*.yml", "**/application*.properties"]
+---
+
+# Spring Boot baseline
+
+## Version matrix (hard anchors)
+
+| Where | Version | Source |
+|---|---|---|
+| Apps `sss`, `rgz`, `rgado` | **3.4.2** | `id("org.springframework.boot") version "3.4.2"` |
+| Tier 1 libs `simpl-spring-kafka`, `simpl-spring-redis`, `simpl-spring-testing` | **3.4.4** | `platform("org.springframework.boot:spring-boot-dependencies:3.4.4")` |
+| Tier 1 lib `simpl-spring-mqtt` | **3.5.7** (drift — synthesis D4 open) | same as above, different version |
+| BOM consumers `simpl-rest-gateway`, `simpl-rest-delivery` | **3.4.2** | BOM platform import |
+| `io.spring.dependency-management` | **1.1.7** | plugin block |
+| Spring Cloud BOM (Kafka/Redis Tier 1) | **2024.0.0** | platform import |
+
+## Plugin-vs-annotation-processor drift
+
+- `sss/build.gradle.kts`: Spring Boot plugin is 3.4.2, annotation processor (`spring-boot-configuration-processor`) is 3.4.4 (form 02 Q1 nota). Documented, not fixed.
+- **Rule**: when a module pins different versions of the Boot plugin vs processor/starter, the build file MUST carry a one-line comment explaining the drift.
+
+## Do not
+
+- Upgrade without a synthesized ADR touching the affected modules.
+- Propagate the `3.5.7` from `simpl-spring-mqtt` to other Tier 1 libs (synthesis D4 open — alignment undecided).
+- Introduce a new top-level Spring Boot version into the monorepo.
+
+## Dependency management style
+
+- Every app / lib uses `io.spring.dependency-management` + `platform(…)` imports. Do not hardcode Spring versions on individual dependencies.
+- BOM-only modules (`simpl-rest-gateway`, `simpl-rest-delivery`) import `spring-boot-dependencies:3.4.2` without applying the `org.springframework.boot` plugin.
+
+## `application.yml` conventions
+
+- `spring.config.import` — env-specific overrides.
+- `management.endpoints.web.exposure.include` — explicitly list endpoints (see `07-spring-actuator-and-observability.mdc`).
+- **Never commit secrets in YAML** — use env substitution (`${ZENDESK_WEBHOOK_SIGNING_SECRET}`, `${SLACK_WEBHOOK_URL}`).
+
+## Citations
+
+- Synthesis § 1.2 rule 00 + Apéndice C; form 02 §Q1 + §Hallazgos; form 14 §Q4 (Boot ↔ Spring AI MCP matrix).
+```

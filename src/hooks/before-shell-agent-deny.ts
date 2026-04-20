@@ -1,4 +1,5 @@
 import { emit, emitError, readStdinJson } from "../lib/hook-io.js";
+import { logParadius } from "../lib/logger.js";
 
 const HOOK = "before-shell-agent-deny";
 
@@ -25,6 +26,7 @@ interface Stdin {
 async function main(): Promise<void> {
   try {
     const input = await readStdinJson<Stdin>();
+    const cwd = process.env.PARADIUS_CWD ?? process.cwd();
     const cmd = (input.command ?? "").trim();
     if (!AGENT_INVOCATION.test(cmd)) {
       emit({});
@@ -34,6 +36,11 @@ async function main(): Promise<void> {
       emit({});
       return;
     }
+    logParadius(cwd, {
+      event: "hook.beforeShellAgentDeny",
+      cmd: cmd.slice(0, 500),
+      decision: "deny",
+    });
     emit({
       permission: "deny",
       user_message: "Direct `agent` CLI calls are blocked by Paradius. Use mcp_paradius_dispatch.",

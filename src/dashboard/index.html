@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Paradius Analytics</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      :root {
+        --bg: #0f1419;
+        --panel: #1a2332;
+        --text: #e6edf3;
+        --muted: #8b9cb3;
+        --accent: #3b82f6;
+        --border: #2d3a4f;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: system-ui, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        min-height: 100vh;
+      }
+      nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        padding: 0.75rem 1rem;
+        background: var(--panel);
+        border-bottom: 1px solid var(--border);
+      }
+      nav a {
+        color: var(--muted);
+        text-decoration: none;
+        padding: 0.35rem 0.65rem;
+        border-radius: 6px;
+      }
+      nav a.active,
+      nav a:hover {
+        color: var(--text);
+        background: #243044;
+      }
+      main {
+        padding: 1rem;
+        max-width: 1200px;
+        margin: 0 auto;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+        gap: 0.75rem;
+        margin-bottom: 1rem;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 0.75rem;
+      }
+      .card h3 {
+        margin: 0 0 0.25rem;
+        font-size: 0.75rem;
+        color: var(--muted);
+        font-weight: 600;
+      }
+      .card .val {
+        font-size: 1.35rem;
+        font-weight: 700;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.85rem;
+      }
+      th,
+      td {
+        border-bottom: 1px solid var(--border);
+        padding: 0.45rem 0.35rem;
+        text-align: left;
+      }
+      th {
+        color: var(--muted);
+        font-weight: 600;
+      }
+      .badge {
+        display: inline-block;
+        padding: 0.15rem 0.4rem;
+        border-radius: 4px;
+        font-size: 0.7rem;
+        background: #243044;
+      }
+      .chart-wrap {
+        position: relative;
+        height: 220px;
+        margin-top: 0.75rem;
+      }
+      button {
+        background: var(--accent);
+        color: #fff;
+        border: none;
+        padding: 0.35rem 0.75rem;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 0.85rem;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .filters {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin-bottom: 0.75rem;
+        align-items: flex-end;
+      }
+      .filters label {
+        display: flex;
+        flex-direction: column;
+        font-size: 0.75rem;
+        color: var(--muted);
+      }
+      input,
+      select {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        color: var(--text);
+        padding: 0.35rem;
+        border-radius: 4px;
+      }
+      pre.plan {
+        background: #111822;
+        padding: 0.75rem;
+        border-radius: 6px;
+        overflow: auto;
+        max-height: 280px;
+      }
+      ul.tree {
+        list-style: none;
+        padding-left: 1rem;
+        margin: 0.25rem 0;
+      }
+    </style>
+    <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.3/dist/cdn.min.js"></script>
+  </head>
+  <body x-data="app()" x-init="init()">
+    <nav>
+      <a :class="{ active: route === '/' }" href="#/">Overview</a>
+      <a :class="{ active: route === '/sessions' || (route.startsWith('/sessions/') && route !== '/sessions') }" href="#/sessions">Sessions</a>
+      <a :class="{ active: route === '/roles' }" href="#/roles">Roles</a>
+      <a :class="{ active: route === '/hooks' }" href="#/hooks">Hooks</a>
+      <a :class="{ active: route === '/truncations' }" href="#/truncations">Truncations</a>
+    </nav>
+    <main>
+      <template x-if="route === '/'">
+        <section>
+          <h2>Overview</h2>
+          <template x-if="data.overview">
+            <div>
+              <div class="grid">
+                <div class="card">
+                  <h3>Sessions</h3>
+                  <div class="val" x-text="data.overview.totals.sessions"></div>
+                </div>
+                <div class="card">
+                  <h3>Dispatches</h3>
+                  <div class="val" x-text="data.overview.totals.dispatches"></div>
+                </div>
+                <div class="card">
+                  <h3>Tokens out</h3>
+                  <div class="val" x-text="data.overview.totals.tokensOut"></div>
+                </div>
+                <div class="card">
+                  <h3>Denies today</h3>
+                  <div class="val" x-text="data.overview.today.denies"></div>
+                </div>
+              </div>
+              <div class="chart-wrap"><canvas id="ch-roles"></canvas></div>
+              <div class="chart-wrap"><canvas id="ch-models"></canvas></div>
+              <div class="chart-wrap"><canvas id="ch-days"></canvas></div>
+            </div>
+          </template>
+        </section>
+      </template>
+      <template x-if="route === '/sessions'">
+        <section>
+          <h2>Sessions</h2>
+          <div class="filters">
+            <label>Status
+              <select x-model="filters.status">
+                <option value="">any</option>
+                <option value="done">done</option>
+                <option value="running">running</option>
+                <option value="disrupted">disrupted</option>
+              </select>
+            </label>
+            <label>From
+              <input type="date" x-model="filters.from" />
+            </label>
+            <label>To
+              <input type="date" x-model="filters.to" />
+            </label>
+            <label>Profile
+              <input type="text" x-model="filters.profile" placeholder="profile" />
+            </label>
+            <button type="button" @click="filters.offset = 0; refresh()">Apply</button>
+          </div>
+          <template x-if="data.sessions">
+            <div>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Session</th>
+                    <th>Started</th>
+                    <th>Last</th>
+                    <th>Dispatches</th>
+                    <th>Roles</th>
+                    <th>Models</th>
+                    <th>Status</th>
+                    <th>Tok out</th>
+                    <th>Plan</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <template x-for="row in data.sessions.items" :key="row.sessionId">
+                    <tr>
+                      <td>
+                        <a :href="'#/sessions/' + encodeURIComponent(row.sessionId)" x-text="row.sessionId.slice(0, 8) + '…'"></a>
+                      </td>
+                      <td x-text="row.started || ''"></td>
+                      <td x-text="row.lastTs || ''"></td>
+                      <td x-text="row.dispatchCount"></td>
+                      <td x-text="(row.rolesUsed || []).join(', ')"></td>
+                      <td x-text="(row.modelsUsed || []).join(', ')"></td>
+                      <td><span class="badge" x-text="row.finalStatus"></span></td>
+                      <td x-text="row.totalTokensOut"></td>
+                      <td x-text="row.hasPlan ? 'yes' : ''"></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+              <p style="color: var(--muted); font-size: 0.85rem">
+                Total <span x-text="data.sessions.total"></span> · page
+                <button type="button" :disabled="filters.offset <= 0" @click="filters.offset = Math.max(0, filters.offset - filters.limit); refresh()">Prev</button>
+                <button type="button" :disabled="filters.offset + filters.limit >= data.sessions.total" @click="filters.offset += filters.limit; refresh()">Next</button>
+              </p>
+            </div>
+          </template>
+        </section>
+      </template>
+      <template x-if="route.startsWith('/sessions/') && route !== '/sessions'">
+        <section>
+          <template x-if="data.detail">
+            <div>
+              <h2 x-text="'Session ' + data.detail.summary.sessionId"></h2>
+              <p><span class="badge" x-text="data.detail.status"></span> · profile <span x-text="data.detail.summary.profile || '—'"></span></p>
+              <div class="grid">
+                <div class="card">
+                  <h3>Dispatches</h3>
+                  <div class="val" x-text="data.detail.summary.dispatchStarts"></div>
+                </div>
+                <div class="card">
+                  <h3>Tokens out</h3>
+                  <div class="val" x-text="data.detail.summary.tokensOut"></div>
+                </div>
+              </div>
+              <h3>Dispatch tree</h3>
+              <template x-if="data.detail.tree && data.detail.tree.length">
+                <ul class="tree">
+                  <template x-for="n in data.detail.tree" :key="n.dispatchId">
+                    <li x-html="renderNode(n)"></li>
+                  </template>
+                </ul>
+              </template>
+              <template x-if="data.detail.plan && data.detail.plan.content">
+                <h3>Plan</h3>
+                <pre class="plan" x-text="data.detail.plan.content"></pre>
+              </template>
+              <h3>Breadcrumbs</h3>
+              <template x-for="b in data.detail.breadcrumbs" :key="b.path">
+                <details style="margin-bottom: 0.35rem">
+                  <summary x-text="b.path + ' · ' + b.role"></summary>
+                  <pre style="font-size: 0.75rem" x-text="b.bodyMd"></pre>
+                </details>
+              </template>
+            </div>
+          </template>
+        </section>
+      </template>
+      <template x-if="route === '/roles'">
+        <section>
+          <h2>Roles</h2>
+          <div class="filters">
+            <label>From <input type="date" x-model="filters.from" /></label>
+            <label>To <input type="date" x-model="filters.to" /></label>
+            <button type="button" @click="refresh()">Apply</button>
+          </div>
+          <template x-if="data.roles">
+            <div>
+              <div class="chart-wrap"><canvas id="ch-role-bar"></canvas></div>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Role</th>
+                    <th>Tier</th>
+                    <th>Count</th>
+                    <th>p50</th>
+                    <th>p95</th>
+                    <th>Fail%</th>
+                    <th>Trunc%</th>
+                    <th>Tok out</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <template x-for="r in data.roles" :key="r.role">
+                    <tr>
+                      <td x-text="r.role"></td>
+                      <td x-text="r.tier || ''"></td>
+                      <td x-text="r.count"></td>
+                      <td x-text="r.p50Ms"></td>
+                      <td x-text="r.p95Ms"></td>
+                      <td x-text="r.failRate"></td>
+                      <td x-text="r.truncRate"></td>
+                      <td x-text="r.totalTokensOut"></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+          </template>
+        </section>
+      </template>
+      <template x-if="route === '/hooks'">
+        <section>
+          <h2>Hooks</h2>
+          <div class="filters">
+            <label>From <input type="date" x-model="filters.from" /></label>
+            <label>To <input type="date" x-model="filters.to" /></label>
+            <button type="button" @click="refresh()">Apply</button>
+          </div>
+          <template x-if="data.hooks">
+            <div>
+              <div class="chart-wrap"><canvas id="ch-hooks"></canvas></div>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Hook</th>
+                    <th>Decision</th>
+                    <th>Count</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <template x-for="h in data.hooks" :key="h.hook + h.decision">
+                    <tr>
+                      <td x-text="h.hook"></td>
+                      <td x-text="h.decision"></td>
+                      <td x-text="h.count"></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+          </template>
+        </section>
+      </template>
+      <template x-if="route === '/truncations'">
+        <section>
+          <h2>Truncations</h2>
+          <div class="filters">
+            <label>From <input type="date" x-model="filters.from" /></label>
+            <label>To <input type="date" x-model="filters.to" /></label>
+            <button type="button" @click="refresh()">Apply</button>
+          </div>
+          <template x-if="data.truncs">
+            <table>
+              <thead>
+                <tr>
+                  <th>Ts</th>
+                  <th>Session</th>
+                  <th>Role</th>
+                  <th>Tier</th>
+                  <th>Tok out</th>
+                  <th>Ms</th>
+                </tr>
+              </thead>
+              <tbody>
+                <template x-for="t in data.truncs" :key="t.dispatchId + t.ts">
+                  <tr>
+                    <td x-text="t.ts"></td>
+                    <td>
+                      <a :href="'#/sessions/' + encodeURIComponent(t.sessionId || '')" x-text="(t.sessionId || '').slice(0, 8)"></a>
+                    </td>
+                    <td x-text="t.role"></td>
+                    <td x-text="t.tier || ''"></td>
+                    <td x-text="t.tokensOut"></td>
+                    <td x-text="t.durationMs"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </template>
+        </section>
+      </template>
+    </main>
+    <script>
+      function app() {
+        return {
+          route: "/",
+          _timer: null,
+          _charts: [],
+          data: {
+            overview: null,
+            sessions: null,
+            detail: null,
+            roles: null,
+            hooks: null,
+            truncs: null,
+          },
+          filters: {
+            from: "",
+            to: "",
+            status: "",
+            profile: "",
+            limit: 50,
+            offset: 0,
+          },
+          init() {
+            this.route = window.location.hash.slice(1) || "/";
+            window.addEventListener("hashchange", () => {
+              this.route = window.location.hash.slice(1) || "/";
+              this.refresh();
+            });
+            document.addEventListener("visibilitychange", () => this.setupPolling());
+            this.refresh();
+            this.setupPolling();
+          },
+          setupPolling() {
+            if (this._timer) clearInterval(this._timer);
+            if (document.visibilityState === "hidden") return;
+            this._timer = setInterval(() => this.refresh(), 5000);
+          },
+          qs() {
+            const p = new URLSearchParams();
+            if (this.filters.from) p.set("from", this.filters.from);
+            if (this.filters.to) p.set("to", this.filters.to);
+            if (this.filters.status) p.set("status", this.filters.status);
+            if (this.filters.profile) p.set("profile", this.filters.profile);
+            p.set("limit", String(this.filters.limit));
+            p.set("offset", String(this.filters.offset));
+            return p.toString();
+          },
+          async fetchJson(url) {
+            const r = await fetch(url);
+            if (!r.ok) return null;
+            return r.json();
+          },
+          destroyCharts() {
+            for (const c of this._charts) {
+              try {
+                c.destroy();
+              } catch (_) {}
+            }
+            this._charts = [];
+          },
+          renderCharts() {
+            if (typeof Chart === "undefined") return;
+            this.destroyCharts();
+            const ov = this.data.overview;
+            if (ov && this.route === "/") {
+              const rctx = document.getElementById("ch-roles");
+              if (rctx && ov.topRoles.length) {
+                this._charts.push(
+                  new Chart(rctx, {
+                    type: "bar",
+                    data: {
+                      labels: ov.topRoles.map((x) => x.role),
+                      datasets: [{ label: "Dispatches", data: ov.topRoles.map((x) => x.count) }],
+                    },
+                    options: { responsive: true, maintainAspectRatio: false },
+                  }),
+                );
+              }
+              const mctx = document.getElementById("ch-models");
+              if (mctx && ov.topModels.length) {
+                this._charts.push(
+                  new Chart(mctx, {
+                    type: "doughnut",
+                    data: {
+                      labels: ov.topModels.map((x) => x.model),
+                      datasets: [{ data: ov.topModels.map((x) => x.count) }],
+                    },
+                    options: { responsive: true, maintainAspectRatio: false },
+                  }),
+                );
+              }
+              const dctx = document.getElementById("ch-days");
+              if (dctx && ov.last7Days.length) {
+                this._charts.push(
+                  new Chart(dctx, {
+                    type: "line",
+                    data: {
+                      labels: ov.last7Days.map((x) => x.day),
+                      datasets: [{ label: "Dispatches", data: ov.last7Days.map((x) => x.dispatches) }],
+                    },
+                    options: { responsive: true, maintainAspectRatio: false },
+                  }),
+                );
+              }
+            }
+            if (this.data.roles && this.route === "/roles") {
+              const ctx = document.getElementById("ch-role-bar");
+              if (ctx && this.data.roles.length) {
+                this._charts.push(
+                  new Chart(ctx, {
+                    type: "bar",
+                    data: {
+                      labels: this.data.roles.map((x) => x.role),
+                      datasets: [{ label: "count", data: this.data.roles.map((x) => x.count) }],
+                    },
+                    options: { responsive: true, maintainAspectRatio: false },
+                  }),
+                );
+              }
+            }
+            if (this.data.hooks && this.route === "/hooks") {
+              const ctx = document.getElementById("ch-hooks");
+              if (ctx && this.data.hooks.length) {
+                this._charts.push(
+                  new Chart(ctx, {
+                    type: "bar",
+                    data: {
+                      labels: this.data.hooks.map((x) => x.hook + " · " + x.decision),
+                      datasets: [{ label: "count", data: this.data.hooks.map((x) => x.count) }],
+                    },
+                    options: { responsive: true, maintainAspectRatio: false, indexAxis: "y" },
+                  }),
+                );
+              }
+            }
+          },
+          renderNode(n) {
+            let h =
+              "<strong>" +
+              n.dispatchId.slice(0, 8) +
+              "</strong> · " +
+              n.role +
+              " · " +
+              n.tier +
+              " · " +
+              n.durationMs +
+              "ms · tok " +
+              n.tokensOut +
+              " · " +
+              n.status;
+            if (n.children && n.children.length) {
+              h += "<ul class=\"tree\">";
+              for (const c of n.children) {
+                h += "<li>" + this.renderNode(c) + "</li>";
+              }
+              h += "</ul>";
+            }
+            return h;
+          },
+          async refresh() {
+            if (this.route === "/") this.data.overview = await this.fetchJson("/api/overview");
+            else if (this.route === "/sessions")
+              this.data.sessions = await this.fetchJson("/api/sessions?" + this.qs());
+            else if (this.route.startsWith("/sessions/")) {
+              const id = this.route.slice("/sessions/".length);
+              this.data.detail = await this.fetchJson("/api/sessions/" + encodeURIComponent(id));
+            } else if (this.route === "/roles")
+              this.data.roles = await this.fetchJson("/api/roles/stats?" + this.qs());
+            else if (this.route === "/hooks")
+              this.data.hooks = await this.fetchJson("/api/hooks/stats?" + this.qs());
+            else if (this.route === "/truncations")
+              this.data.truncs = await this.fetchJson("/api/truncations?" + this.qs());
+            this.$nextTick(() => this.renderCharts());
+          },
+        };
+      }
+      window.app = app;
+    </script>
+  </body>
+</html>

@@ -82,6 +82,12 @@ export type PrintToolCall = z.infer<typeof PrintToolCallSchema>;
 export type PrintResult = z.infer<typeof PrintResultSchema>;
 export type PrintUsage = z.infer<typeof PrintUsageSchema>;
 
+export interface PrintRunInput {
+  prompt: string;
+  model: string;
+  mode?: "plan" | "ask";
+}
+
 /**
  * Extract the destructive intent of a tool_call event by inspecting the
  * `tool_call` map keys (e.g. `readToolCall`, `editToolCall`, `writeToolCall`,

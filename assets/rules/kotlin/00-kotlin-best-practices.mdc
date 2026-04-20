@@ -1,0 +1,48 @@
+---
+description: "Kotlin language baseline — stack, compiler flags, formatter, and the 'Effective Kotlin' non-negotiables"
+globs: ["**/*.kt", "**/*.kts", "**/build.gradle.kts", "**/settings.gradle.kts"]
+---
+
+# Kotlin best practices
+
+## Stack
+
+**Hard (non-negotiable in the SIMPL monorepo):**
+- **Kotlin 2.1.20** plugin + language level. Drift forbidden for Tier 1/Tier 2 modules (see synthesis Apéndice C).
+- **JVM 21** toolchain (`JavaLanguageVersion.of(21)` + `JvmTarget.JVM_21`).
+- Compiler flags: `-Xjsr305=strict` everywhere; `-opt-in=kotlin.time.ExperimentalTime` for Tier 1 libs except Redis.
+- Formatter: **ktfmt 0.22.0 in `kotlinLangStyle()`** mode. Treat `ktfmt` output as the single formatter — do not layer `ktlint` on top.
+- Linter: **Detekt 1.23.8** with `buildUponDefaultConfig = true`. Per-module overrides live in `config/detekt/detekt.yml`; policy divergence is a known gap (synthesis D11 open — `warningsAsErrors` varies by module).
+
+## Effective Kotlin — language-style rules
+
+Drawn from Marcin Moskała's *Effective Kotlin* and https://kotlinlang.org/docs/coding-conventions.html. Enforce these even where SIMPL has not yet aligned:
+
+1. **Prefer `val` over `var`.** Mutability in local scope is fine; expose mutation through narrow interfaces, not via reassignable properties.
+2. **Prefer immutable over mutable collections** at API boundaries. Return `List<T>`, not `MutableList<T>`. Use `MutableList`/`MutableMap` only inside a function, never as a return type.
+3. **Limit visibility.** Default to `internal` for library API that is not part of the port surface. Top-level declarations that escape a single file must be `internal` or `public` deliberately, never accidentally.
+4. **Use `data class` only for data.** If a class has behavior, make it a regular class. Never inherit from a `data class` (Kotlin prevents it; if you feel the urge, refactor).
+5. **Prefer expression body** when the function is a single expression (`fun double(n: Int) = n * 2`). Do not add an explicit return type unless the expression type is unclear to a reader.
+6. **Reify generics sparingly.** `inline fun <reified T>` is acceptable for type-safe `as` checks; avoid for hot paths.
+7. **Avoid `Any` in public API.** Prefer generics or sealed types. `Any?` in a returned type means the caller has no contract.
+8. **`companion object` names shouldn't leak semantics.** `Companion` is fine; custom names belong on factories that resemble the class.
+
+## Commands
+
+- `./gradlew ktfmtFormat` — before committing.
+- `./gradlew ktfmtCheck` — must pass CI.
+- `./gradlew detekt` — zero new issues (issues baseline: synthesis D11 open).
+- `./gradlew test` — per affected module.
+- `./gradlew konsistTest` — where Konsist suites exist (ref `simpl-rest-delivery/src/test/.../LibraryArchitectureTest.kt`).
+
+## Library-only conventions
+
+- **`explicitApi()` is not currently enabled** in SIMPL (form 18 Q10). **Synthesis D10 open** — the rule does not mandate but flags divergence from Kotlin published-library guidance; new libraries SHOULD opt in unless a platform-wide decision goes the other way.
+- **`allWarningsAsErrors = true` is not currently set** in Kotlin compile options (form 18). The rule flags divergence — new modules SHOULD enable it for cleanliness.
+
+## Citations in rule body
+
+- Version anchors: synthesis Apéndice C.
+- Formatter + linter anchors: form 01 Q5, form 18 Q12–Q13.
+- Library guidance anchors: form 18 Q10 (D10 open), candidate rule #2.
+```

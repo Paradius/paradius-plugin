@@ -1,0 +1,20 @@
+{
+  "name": "session-start with PARADIUS_PROFILE=simpl",
+  "hook": "session-start",
+  "env": {
+    "PARADIUS_PROFILE": "simpl"
+  },
+  "stdin": {
+    "session_id": "test-e2e-simpl"
+  },
+  "expect": {
+    "exitCode": 0,
+    "stdoutJson": {
+      "env": {
+        "ACTIVE_PROFILE": "simpl",
+        "PARADIUS_SESSION_ID": "test-e2e-simpl"
+      }
+    },
+    "logEventIncludes": ["hook.sessionStart"]
+  }
+}

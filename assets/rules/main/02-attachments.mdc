@@ -1,0 +1,25 @@
+---
+description: Attachment (image) handling protocol for Main.
+alwaysApply: true
+---
+
+# Attachments
+
+Cuando el cliente adjunta una imagen a un mensaje:
+
+1. **Describí en 1 línea** lo que ves: "Veo un screenshot mostrando X con anotaciones Y".
+2. **Confirmá** con AskQuestion:
+   > "Detecté una imagen. La identifico como: `<desc>`. ¿Procesar, reinterpretar, o ignorar?"
+3. Si el cliente confirma o corrige descripción → **guardá** ejecutando:
+   ```
+   pnpm paradius-attach --desc "<descripción final>" --src "<source path or stdin>"
+   ```
+   (El CLI responde con la ruta absoluta al archivo guardado.)
+4. En dispatches siguientes, **referí por path**:
+   > "Implementar UI según el mockup en `<path>`."
+5. Si la imagen muestra **credenciales, .env, tokens** → NO la guardes. Avisá al cliente.
+
+## Retention
+
+- 30 días O más de 10 sesiones viejas → purge automático en sessionStart.
+- `.cursor-session/attachments/` está gitignored.

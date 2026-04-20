@@ -1,0 +1,40 @@
+---
+description: "Kotlin type design canon — data class, sealed, value class, collections"
+globs: ["**/*.kt"]
+---
+
+# Kotlin types + collections
+
+## Type choices
+
+1. **`data class` for inert data.** Value equality, `copy`, `componentN`. SIMPL uses `data class` for DTOs / events / commands (239 hits in `simpl-core-models`).
+2. **`sealed interface`** for closed sum types. Prefer `sealed interface` over `sealed class` when there is no shared state; the compiler enforces exhaustive `when`.
+3. **`@JvmInline value class`** for typed identifiers wrapping primitives. Example: `@JvmInline value class RobotLabel(val value: String)`. SIMPL pattern: `RobotLabel`, `SubgridLabel`, `RobotCommandLabel` in `simpl-spring-redis`.
+4. **`object`** for true singletons with state (rare). Prefer DI for anything Spring-managed; `object` is for pure constants + extension anchors.
+5. **`enum class`** for closed value sets **without payload**. Use sealed when a variant carries data.
+6. **`typealias`** for readability when a generic type signature is repeated (rare — 3 files monorepo-wide in SIMPL). Never to hide complexity.
+
+## Collections
+
+- **Return immutable types.** `List<T>`, `Set<T>`, `Map<K, V>` in public API. `MutableList<T>` only as a local inside a function.
+- **Do not return arrays from Kotlin-only APIs** — use `List`/`Array` only when interop with Java / Spring requires it.
+- **`Sequence<T>` for lazy pipelines** over large sources. SIMPL currently uses 0 `Sequence` in Tier 1 (form 18). If you introduce one, document why `List` is insufficient.
+- **Collection factories**: `listOf`, `mapOf`, `setOf` for immutable literal creation. `mutableListOf` for local mutation. Do not mix.
+
+## Scope functions — canonical idioms
+
+- `let` — null-safe transformation of a value (`value?.let { transform(it) }`).
+- `run` — compute with receiver + return a value (replacement for `with(x) { … }` when x is nullable).
+- `apply` — configure a builder / mutable object and return it.
+- `also` — side effect on a value, return the value unchanged (logging, metrics).
+- `with` — non-extension block over a non-nullable receiver.
+
+## Equality + hashing
+
+- `data class` generates `equals`/`hashCode` from declared `val`s. If you add a `val` after the fact, existing serialized forms may break.
+- `@JvmInline value class` equality is the underlying value's equality — fine for identifiers.
+
+## Citations
+
+- Synthesis § 1.1 rule 02; form 18 Q1, Q7, Q8.
+- Effective Kotlin — items on type design, inline classes, collection factories.

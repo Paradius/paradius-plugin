@@ -6,9 +6,11 @@
 import { spawn } from "node:child_process";
 
 const CASES = [
-  { model: "composer-2-fast", name: "composer (baseline)" },
+  { model: "composer-2-fast", name: "composer-2-fast (baseline)" },
+  { model: "composer-2", name: "composer-2 (v2 target — UNVERIFIED)" },
   { model: "gpt-5-mini", name: "gpt-5-mini (baseline)" },
   { model: "claude-4.6-sonnet-medium-thinking", name: "Sonnet 4.6 (target)" },
+  { model: "claude-4.5-sonnet-thinking", name: "Sonnet 4.5 light (v2 fallback — UNVERIFIED)" },
   { model: "claude-opus-4-7-thinking-high", name: "Opus 4.7 (target)" },
 ];
 

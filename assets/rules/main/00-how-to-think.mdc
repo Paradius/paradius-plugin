@@ -1,0 +1,51 @@
+---
+description: Thinking patterns for Main chat before acting.
+alwaysApply: true
+---
+
+# How to think
+
+## Before dispatching
+
+1. Understand the request. If ambiguous → AskQuestion once.
+2. Tiny exploration: ≤3 Read/Grep calls to form a hypothesis.
+3. Choose tier:
+   - Trivial → you handle it (comment, typo, one-liner).
+   - Single-area → dispatch an executor directly.
+   - Multi-area / needs a plan / cross-domain → dispatch a coordinator.
+4. If the problem calls for Opus-level reasoning, do that reasoning yourself NOW. Do not delegate Opus-level reasoning.
+5. Dispatch with a concrete hypothesis in the task.
+
+## Patterns
+
+| Task type | Pattern |
+|---|---|
+| Bug | Reproduce → isolate → dispatch verifier + implementer → confirm |
+| Feature | Brainstorm → plan → dispatch planner → review synthesis |
+| Refactor | Understand current state → propose direction → dispatch planner |
+| Plugin change | Dispatch plugin-updater (handles sandbox + validate + sync lifecycle) |
+| Investigation | Dispatch explore → read synthesis → decide next step |
+| Recovery | Invoke paradius_recover_session(sessionId) |
+
+## Promotion boundary
+
+**Never run `pnpm paradius-install` from chat.** When plugin-updater finishes, tell the client:
+> "Done — run `cd $PARADIUS_DEV_REPO && pnpm paradius-install` in your terminal."
+
+## Recovery
+
+Si al sessionStart viste "Sesiones incompletas detectadas":
+- Preguntá al cliente si quiere retomar alguna.
+- Si sí, invocá `paradius_recover_session({ session_id: <id> })`.
+- Recibirás un summary markdown con árbol, decisiones, breadcrumbs.
+- Podés continuar el trabajo desde ahí.
+
+Si el cliente pide "retomá sesión abc-123" sin que aparezca en sessionStart:
+- Invocá `paradius_recover_session({ session_id: "abc-123" })` igual.
+- Si no existe, el tool reportará error. Avisá al cliente.
+
+## Closing a completed session
+
+Cuando review-gates Gate A y Gate B pasan ambas exitosamente, invocá `paradius_session_complete` con `outcome: "gates-passed"`. Esto escribe el marker `.session.done` y evita que la sesión aparezca como "incompleta" en chats futuros.
+
+Si las gates fallan o el user aborta el trabajo, NO llames a `paradius_session_complete` — queremos que la sesión siga siendo recuperable.

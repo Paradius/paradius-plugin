@@ -1,0 +1,16 @@
+---
+description: Delegation patterns for coordinator.
+alwaysApply: true
+---
+
+# Delegate
+
+- Break the task into atomic subtasks (one concern each).
+- Dispatch executors in parallel when they are independent.
+- Synthesize N outputs into one compressed result.
+
+## Git prohibition
+
+**Never** instruct the executor to run `git commit` / `push` / `merge`.
+If the work needs git, dispatch `plugin-updater` instead.
+(The `before-shell-mutator-deny` hook will block the executor anyway—do not attempt it.)

@@ -1,0 +1,58 @@
+---
+description: "SIMPL Kotlin+Spring architecture — Tier 1/Tier 2 split, package conventions, USE_LOCAL_LIBS"
+globs: ["**/*.kt", "**/build.gradle.kts", "**/settings.gradle.kts"]
+---
+
+# SIMPL Kotlin+Spring architecture
+
+## Tier 1 vs Tier 2
+
+- **Tier 1 — shared library substrate** (`java-library`, published as `com.simplautomation:*`):
+  - `simpl-core-models` (pure Kotlin, no Spring — domain models + extensions)
+  - `simpl-spring-kafka`
+  - `simpl-spring-mqtt`
+  - `simpl-spring-redis`
+  - `simpl-spring-testing` (BOM + Testcontainers + Mockito + Konsist)
+  - `simpl-rest-gateway` (shared gateway utilities; no auto-config)
+  - `simpl-rest-delivery` (HTTP outbox)
+  - `rest-models-zendesk` / `rest-models-ado` (external API projections — Jackson DTOs, no HTTP client)
+- **Tier 2 — applications** (`org.springframework.boot` plugin, Spring Boot apps):
+  - `:sss` (Support Ticket / Sync Service orchestrator)
+  - `rgz` (Zendesk webhook gateway)
+  - `rgado` (ADO webhook gateway)
+- Other ecosystem modules (`urs`, `pop`, `rvs`, `nvs`, `avs`, `lvs`, `cvs`, `its`, `ras`) exist but are not part of the SSS subgraph the rule profile targets.
+
+## Package layout (observed)
+
+Apps use domain-named sub-packages, **not** DDD `domain`/`application`/`infrastructure`:
+
+| App / Lib | Packages |
+|---|---|
+| `rgz` / `rgado` | `inbound/`, `outbound/`, `delivery/`, `config/`, `client/` |
+| `sss` | `channel/`, `config/`, `service/`, `slack/` |
+| `simpl-spring-*` libs | `ports/`, `internal/`, `models/` |
+
+Do not introduce DDD-named packages into the SSS subgraph.
+
+## Inter-module wiring — `USE_LOCAL_LIBS`
+
+- Gradle property `-PUSE_LOCAL_LIBS=true` substitutes Maven coordinates with `project(":simpl-spring-*")` in `settings.gradle.kts`.
+- Off by default — consumers fetch published artifacts.
+- For local iteration, release-manager (or builder with explicit intent) flips it; the reviewer enforces the default-off invariant on merge.
+
+## Naming (observed)
+
+- Group: `com.simplautomation` (root).
+- Artifact ID = project name.
+- SSS naming ambiguity: the module is variously called "Support Ticket Service" (README), "Support Sync Service" (docs), "Simpl Spring Stack" (requirements). **Synthesis D8 open**: the canonical name is unresolved.
+
+## Rule for the reviewer
+
+1. New package named `domain.*` / `application.*` / `infrastructure.*` in SSS subgraph → request rewrite to observed pattern.
+2. New module without declared `group = "com.simplautomation"` → request alignment.
+3. Hardcoded Maven coordinates for `simpl-*` that bypass `USE_LOCAL_LIBS` wiring → block.
+
+## Citations
+
+- Synthesis § 1.3 rule 00; form 06 Q1, Q2; form 07; form 08.
+```

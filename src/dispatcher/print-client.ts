@@ -1,8 +1,11 @@
-import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { type ChildProcess, type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { createInterface } from "node:readline";
 import type { Logger } from "../lib/logger.js";
-import { PrintStreamEventSchema } from "./print-types.js";
+import { type PrintRunInput, PrintStreamEventSchema } from "./print-types.js";
+import { appendRecordRow, normalizeRunInput } from "./record.js";
+import { replayPrintRun } from "./replay.js";
+import { trackChild } from "./spawn.js";
 
 export class PrintRemoteError extends Error {
   readonly code = "PRINT_ERROR" as const;
@@ -23,13 +26,21 @@ export interface PrintClientOptions {
   env?: Record<string, string>;
 }
 
-export interface PrintRunInput {
-  prompt: string;
-  model: string;
-  mode?: "plan" | "ask";
-}
+export type { PrintRunInput } from "./print-types.js";
 
 const CLOSE_TIMEOUT_MS = 2_000;
+
+/** Best-effort signal; detached children or races can make kill() throw EACCES/EPERM/ESRCH. */
+function safeKill(ch: ChildProcess, signal: NodeJS.Signals): void {
+  try {
+    if (ch.exitCode !== null) return;
+    ch.kill(signal);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === "ESRCH" || code === "EACCES" || code === "EPERM") return;
+    throw err;
+  }
+}
 
 export class PrintClient extends EventEmitter {
   private child?: ChildProcessWithoutNullStreams;
@@ -49,6 +60,11 @@ export class PrintClient extends EventEmitter {
   }
 
   async run(input: PrintRunInput): Promise<void> {
+    const replayPath = process.env.PARADIUS_REPLAY?.trim();
+    if (replayPath) {
+      await replayPrintRun(this, replayPath, input);
+      return;
+    }
     const useDefaultArgv = this.opts.args.length === 0;
     const argv = useDefaultArgv
       ? [
@@ -67,11 +83,23 @@ export class PrintClient extends EventEmitter {
       argv.push("--model", input.model);
       argv.push(input.prompt);
     }
+    const recordPath = process.env.PARADIUS_RECORD?.trim();
+    if (recordPath) {
+      appendRecordRow(recordPath, {
+        dir: "tx",
+        ts: new Date().toISOString(),
+        kind: "run",
+        input: normalizeRunInput(input),
+        argv,
+      });
+    }
     const child = spawn(this.opts.command, argv, {
       cwd: this.opts.cwd,
       stdio: ["ignore", "pipe", "pipe"],
       env: { ...process.env, ...this.opts.env },
+      detached: true,
     }) as ChildProcessWithoutNullStreams;
+    trackChild(child);
     this.child = child;
     let sawResult = false;
     const stderrBuf: string[] = [];
@@ -79,6 +107,13 @@ export class PrintClient extends EventEmitter {
     const stderrRl = createInterface({ input: child.stderr, crlfDelay: Number.POSITIVE_INFINITY });
     stdout.on("line", (line) => {
       try {
+        if (recordPath) {
+          appendRecordRow(recordPath, {
+            dir: "rx",
+            ts: new Date().toISOString(),
+            line,
+          });
+        }
         const parsed = PrintStreamEventSchema.safeParse(JSON.parse(line));
         if (!parsed.success) {
           this.opts.logger.debug("schema-skip", { line: line.slice(0, 120) });
@@ -129,9 +164,9 @@ export class PrintClient extends EventEmitter {
   kill(): void {
     const ch = this.child;
     if (!ch || ch.exitCode !== null) return;
-    ch.kill("SIGTERM");
+    safeKill(ch, "SIGTERM");
     this.killTimer = setTimeout(() => {
-      ch.kill("SIGKILL");
+      safeKill(ch, "SIGKILL");
     }, CLOSE_TIMEOUT_MS);
     ch.once("exit", () => {
       if (this.killTimer) clearTimeout(this.killTimer);

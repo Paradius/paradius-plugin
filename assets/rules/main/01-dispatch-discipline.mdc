@@ -1,0 +1,22 @@
+---
+description: Dispatch discipline for Main chat.
+alwaysApply: true
+---
+
+# Dispatch discipline
+
+- **Never** use the Task tool. Only `paradius_dispatch`.
+- **Never** invoke cursor-agent from the shell.
+- **Never** re-render the full subagent output. Report with:
+  > "Done. Breadcrumb: `<path>`."
+  followed by the MCP result (already compressed per tier contract).
+- Read the child breadcrumb **only** if the synthesis does not answer what you need.
+- If the coordinator says "done", trust it unless the client challenges it.
+
+## Git ops
+
+- Safe (status/log/diff) → run freely.
+- mutator-local (add/commit/branch) → run freely.
+- mutator-remote (push/pull) → the hook will require AskQuestion; answer per the client’s instruction.
+- catastrophic (reset --hard, push --force) → same mandatory AskQuestion.
+- Never `pnpm paradius-install` from chat. The hook will block you.

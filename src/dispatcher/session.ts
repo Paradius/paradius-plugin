@@ -1,11 +1,15 @@
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Budget } from "../config/budget.js";
+import { fileURLToPath } from "node:url";
+import { Budget, getBudgetPath } from "../config/budget.js";
 import { InvalidRoleError, resolveRole } from "../config/roles/index.js";
 import type { RoleConfig } from "../config/roles/schema.js";
 import { detectCapabilities } from "../config/workspace/capabilities.js";
-import { detectProfile } from "../config/workspace/profiles.js";
-import { type Logger, createLogger } from "../lib/logger.js";
+import { resolveModelId } from "../config/workspace/models.js";
+import { resolveProfile } from "../config/workspace/profiles.js";
+import { type Logger, createLogger, logParadius } from "../lib/logger.js";
+import { nestedOpusDenyForModelId } from "../lib/nested-opus-guard.js";
 import { loadRules } from "../lib/rule-loader.js";
 import { resolveSessionId, sessionDir } from "../lib/session-state.js";
 import { failureOutput } from "./dispatch-output.js";
@@ -38,16 +42,24 @@ export async function runDispatch(
     throw err;
   }
   const cwd = deps?.cwd ?? process.cwd();
-  const assetsDir = deps?.assetsDir ?? join(process.cwd(), "paradius-cursor-plugin", "assets");
+  const assetsDir =
+    deps?.assetsDir ?? join(fileURLToPath(new URL("../../assets", import.meta.url)));
   const env = deps?.env ?? process.env;
+  const parentDispatchId = env.PARADIUS_PARENT_DISPATCH_ID?.trim() || undefined;
+  const dispatchId = randomUUID();
+  if (parentDispatchId) {
+    const deny = nestedOpusDenyForModelId(resolveModelId(role.model));
+    if (deny) {
+      return failureOutput("UNKNOWN", deny);
+    }
+  }
   const [profileDetection, capabilities] = await Promise.all([
-    detectProfile(cwd, env),
+    resolveProfile({ profile: parsedIn.data.profile }, cwd, env),
     detectCapabilities(cwd),
   ]);
   const sessionId = resolveSessionId(env);
   const sDir = sessionDir(sessionId, cwd);
-  const budget =
-    deps?.budget ?? new Budget(join(cwd, ".cursor-session", "budget.json"), { sessionId });
+  const budget = deps?.budget ?? new Budget(getBudgetPath(cwd, sessionId), { sessionId });
   const check = await budget.check(parsedIn.data.role);
   if (!check.ok) {
     const reason = check.reason === "SESSION_CAP" ? "session dispatch cap" : "role dispatch cap";
@@ -67,6 +79,8 @@ export async function runDispatch(
       assetsDir: join(assetsDir, "rules"),
       profile: profileDetection.profile,
       capabilities,
+      tier: role.tier,
+      role: parsedIn.data.role,
     });
   } catch (err) {
     return failureOutput("INVALID_ROLE", err instanceof Error ? err.message : String(err));
@@ -81,14 +95,32 @@ export async function runDispatch(
   });
   const ownedLogger = !deps?.logger;
   const logger = deps?.logger ?? (await createLogger({ sessionId, logDir: join(sDir, "logs") }));
+  const printEnv: Record<string, string> = {
+    ...(env as Record<string, string>),
+    PARADIUS_SUBAGENT_DISPATCH_ID: dispatchId,
+    PARADIUS_SUBAGENT_SESSION: "1",
+    PARADIUS_SUBAGENT_ROLE: parsedIn.data.role,
+    PARADIUS_SUBAGENT_PARENT_SESSION: sessionId,
+    PARADIUS_PARENT_DISPATCH_ID: dispatchId,
+  };
   const client = (deps?.clientFactory ?? ((o: PrintClientOptions) => new PrintClient(o)))({
     cwd,
     logger,
-    env: deps?.env as Record<string, string> | undefined,
+    env: printEnv,
   });
   const startedAt = Date.now();
+  const startedAtIso = new Date(startedAt).toISOString();
   const taskAbbrev = parsedIn.data.task.slice(0, 80);
   const timeoutMs = parsedIn.data.timeout_ms ?? role.timeout_ms ?? 900_000;
+  logParadius(cwd, {
+    event: "mcp.dispatch.start",
+    sessionId,
+    dispatchId,
+    parentId: parentDispatchId ?? null,
+    role: parsedIn.data.role,
+    tier: role.tier,
+    tokensEst: Math.max(1, Math.ceil(parsedIn.data.task.length / 4)),
+  });
   return runPrintSessionFlow({
     client,
     logger,
@@ -100,7 +132,13 @@ export async function runDispatch(
     promptText,
     sDir,
     startedAt,
+    startedAtIso,
+    dispatchId,
+    parentDispatchId,
     timeoutMs,
     taskAbbrev,
+    cwd,
+    sessionId,
+    subtaskId: parsedIn.data.subtaskId,
   });
 }

@@ -1,0 +1,2 @@
+{"dir":"tx","ts":"2026-04-18T12:00:00.000Z","kind":"run","input":{"prompt":"[golden-stub explore] list files","model":"composer-1","mode":null},"argv":["--print"]}
+{"dir":"rx","ts":"2026-04-18T12:00:01.000Z","line":"{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"session_id\":\"golden-explore\",\"usage\":{\"inputTokens\":1,\"outputTokens\":2,\"cacheReadTokens\":0,\"cacheWriteTokens\":0}}"}

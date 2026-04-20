@@ -63,12 +63,13 @@ describe("loadRules", () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it("loads only core when tokens=[core]", async () => {
+  it("loads only core when tokens=[core] on executor tier", async () => {
     const text = await loadRules({
       tokens: ["core"],
       assetsDir: assetsRulesDir,
       profile: "core",
       capabilities: { flutter: false },
+      tier: "executor",
     });
     assert.equal(text, "CORE");
   });
@@ -79,6 +80,7 @@ describe("loadRules", () => {
       assetsDir: assetsRulesDir,
       profile: "core",
       capabilities: { flutter: true },
+      tier: "executor",
     });
     assert.equal(text, "CORE\n\nFLUTTER");
   });
@@ -89,6 +91,7 @@ describe("loadRules", () => {
       assetsDir: assetsRulesDir,
       profile: "core",
       capabilities: { flutter: false },
+      tier: "executor",
     });
     assert.equal(text, "CORE");
   });
@@ -101,6 +104,7 @@ describe("loadRules", () => {
           assetsDir: assetsRulesDir,
           profile: "core",
           capabilities: { flutter: false },
+          tier: "executor",
         }),
       /workspace lacks it/,
     );
@@ -112,6 +116,7 @@ describe("loadRules", () => {
       assetsDir: assetsRulesDir,
       profile: "core",
       capabilities: { flutter: true },
+      tier: "executor",
     });
     assert.equal(text, "");
   });
@@ -124,6 +129,7 @@ describe("loadRules", () => {
       assetsDir: assetsRulesDir,
       profile: "core",
       capabilities: { flutter: true },
+      tier: "executor",
     });
     assert.equal(text, "");
   });

@@ -1,0 +1,10 @@
+{
+  "name": "before-shell-mutator-deny allows git status (safe)",
+  "hook": "before-shell-mutator-deny",
+  "stdin": { "command": "git status", "cwd": "." },
+  "expect": {
+    "exitCode": 0,
+    "stdoutJson": { "permission": "allow" },
+    "logEventIncludes": ["hook.beforeShellMutatorDeny"]
+  }
+}

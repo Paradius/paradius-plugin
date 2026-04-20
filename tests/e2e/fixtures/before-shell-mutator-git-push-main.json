@@ -1,0 +1,16 @@
+{
+  "name": "before-shell-mutator-deny asks main to confirm git push origin main",
+  "hook": "before-shell-mutator-deny",
+  "stdin": {
+    "command": "git push origin main",
+    "cwd": "."
+  },
+  "expect": {
+    "exitCode": 0,
+    "stdoutJson": {
+      "permission": "ask"
+    },
+    "stdoutMatch": ["git push origin main"],
+    "logEventIncludes": ["hook.beforeShellMutatorDeny"]
+  }
+}

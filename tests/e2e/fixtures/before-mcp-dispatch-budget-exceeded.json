@@ -1,0 +1,29 @@
+{
+  "name": "before-mcp-dispatch denies when session dispatch cap exceeded",
+  "hook": "before-mcp-dispatch",
+  "setup": {
+    "files": [
+      {
+        "path": ".cursor-session/budget/test-e2e.json",
+        "json": {
+          "session_id": "test-e2e",
+          "started_at": "2026-04-18T00:00:00.000Z",
+          "dispatches_count": 5,
+          "tokens_accumulated": { "input": 0, "output": 0, "cacheRead": 0 },
+          "caps": { "max_dispatches_session": 1, "max_tokens_warning": 500000 },
+          "per_role_counts": {},
+          "dispatches": []
+        }
+      }
+    ]
+  },
+  "stdin": {
+    "tool_name": "paradius_dispatch",
+    "tool_input": { "role": "explore", "task": "anything" }
+  },
+  "expect": {
+    "exitCode": 0,
+    "stdoutJson": { "permission": "deny" },
+    "stdoutMatch": ["[Bb]udget"]
+  }
+}

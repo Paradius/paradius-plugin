@@ -42,7 +42,10 @@ describe("RULE_TOKENS registry derivation", () => {
     for (const token of RULE_TOKENS) {
       assert.equal(RuleTokenSchema.parse(token), token);
     }
-    assert.throws(() => RuleTokenSchema.parse("kotlin"), "unknown token should fail zod parse");
+    assert.throws(
+      () => RuleTokenSchema.parse("kotlin-typescript"),
+      "unknown token should fail zod parse",
+    );
     assert.throws(() => RuleTokenSchema.parse("flutter!"), "malformed suffix should fail");
     assert.throws(() => RuleTokenSchema.parse(""), "empty string should fail");
   });

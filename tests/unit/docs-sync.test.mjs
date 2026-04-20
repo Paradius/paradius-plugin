@@ -158,6 +158,67 @@ describe("syncDocs", () => {
     assert.deepEqual(r.added, ["readme.md"]);
     await assert.rejects(access(join(destDir, "notes.txt")));
   });
+
+  it("recursive subdirectory sync mirrors nested files", async () => {
+    await mkdir(join(sourceDir, "sub"), { recursive: true });
+    await writeFile(join(sourceDir, "sub", "a.md"), "A\n", "utf8");
+    await writeFile(join(sourceDir, "sub", "b.md"), "B\n", "utf8");
+    const r = await syncDocs({ sourceDir, destDir, lockFile });
+    assert.deepEqual([...r.added].sort(), ["sub/a.md", "sub/b.md"]);
+    const bodyA = await readFile(join(destDir, "sub", "a.md"), "utf8");
+    const bodyB = await readFile(join(destDir, "sub", "b.md"), "utf8");
+    assert.ok(bodyA.startsWith(AUTO_FIRST));
+    assert.ok(bodyB.startsWith(AUTO_FIRST));
+    assert.ok(bodyA.endsWith("A\n"));
+    assert.ok(bodyB.endsWith("B\n"));
+  });
+
+  it("nested orphan cleanup removes file via relative path", async () => {
+    await mkdir(join(sourceDir, "sub"), { recursive: true });
+    await writeFile(join(sourceDir, "sub", "keep.md"), "K\n", "utf8");
+    await writeFile(join(sourceDir, "sub", "gone.md"), "G\n", "utf8");
+    await syncDocs({ sourceDir, destDir, lockFile });
+    await rm(join(sourceDir, "sub", "gone.md"));
+    const r = await syncDocs({ sourceDir, destDir, lockFile });
+    assert.deepEqual(r.removed, ["sub/gone.md"]);
+    await assert.rejects(access(join(destDir, "sub", "gone.md")));
+    await readFile(join(destDir, "sub", "keep.md"), "utf8");
+  });
+
+  it("empty dest subdir removed after last orphan", async () => {
+    await mkdir(join(sourceDir, "sub"), { recursive: true });
+    await writeFile(join(sourceDir, "sub", "only.md"), "O\n", "utf8");
+    await syncDocs({ sourceDir, destDir, lockFile });
+    await rm(join(sourceDir, "sub", "only.md"));
+    const r = await syncDocs({ sourceDir, destDir, lockFile });
+    assert.deepEqual(r.removed, ["sub/only.md"]);
+    await assert.rejects(access(join(destDir, "sub")));
+  });
+
+  it("mixed flat + nested sync preserves full structure", async () => {
+    await mkdir(join(sourceDir, "sub", "deeper"), { recursive: true });
+    await writeFile(join(sourceDir, "top.md"), "T\n", "utf8");
+    await writeFile(join(sourceDir, "sub", "nested.md"), "N\n", "utf8");
+    await writeFile(join(sourceDir, "sub", "deeper", "deep.md"), "D\n", "utf8");
+    const r = await syncDocs({ sourceDir, destDir, lockFile });
+    assert.deepEqual([...r.added].sort(), ["sub/deeper/deep.md", "sub/nested.md", "top.md"]);
+    await readFile(join(destDir, "top.md"), "utf8");
+    await readFile(join(destDir, "sub", "nested.md"), "utf8");
+    await readFile(join(destDir, "sub", "deeper", "deep.md"), "utf8");
+  });
+
+  it("header contains relative path for nested files", async () => {
+    await mkdir(join(sourceDir, "sub"), { recursive: true });
+    await writeFile(join(sourceDir, "sub", "x.md"), "X\n", "utf8");
+    await syncDocs({ sourceDir, destDir, lockFile });
+    const body = await readFile(join(destDir, "sub", "x.md"), "utf8");
+    const srcLine = body.split("\n").find((l) => l.includes("Source:"));
+    assert.ok(srcLine, "expected a Source: header line");
+    assert.ok(
+      srcLine.includes("sub/x.md"),
+      `expected header to contain "sub/x.md", got: ${srcLine}`,
+    );
+  });
 });
 
 describe("defaultDocsHeader", () => {

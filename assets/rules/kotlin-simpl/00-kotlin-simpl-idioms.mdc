@@ -1,0 +1,38 @@
+---
+description: "SIMPL-specific Kotlin idioms — observed patterns across simpl-spring-* libs"
+globs: ["**/*.kt"]
+---
+
+# SIMPL Kotlin idioms (observed)
+
+> Observational rule. Anchors on SIMPL monorepo evidence (synthesis Apéndice B, form 18 §A). Does not duplicate the canonical `kotlin/` profile — extends it with the **actual** SIMPL dialect.
+
+## Type preferences (evidence)
+
+- **`data class` is the default shape for DTOs / events / commands.**
+  - `simpl-core-models`: 239 hits.
+  - `simpl-spring-kafka`: 245 hits.
+  - `simpl-spring-mqtt`: 137 hits.
+- **`sealed interface` is rare but present** for sum types: `RobotTask.kt#L21-L28`. Use over `sealed class` when there is no shared state.
+- **`@JvmInline value class` is confined to `simpl-spring-redis`** for typed IDs: `RobotLabel`, `SubgridLabel`, `RobotCommandLabel` (`simpl-spring-redis/.../models/RobotLabel.kt#L3-L5`). Promoting this pattern to other libs is an architectural opportunity, not a violation.
+- **`typealias`** is deliberately minimal (3 files monorepo-wide). Do not introduce for convenience.
+
+## Collection discipline in domain
+
+- `simpl-core-models` treats all returned lists as immutable (`List<T>`). Never changes that shape.
+- `simpl-spring-redis` is the exception — local mutable buffers (42 `MutableList` hits) because repo adapters work incrementally. Keep mutability local.
+
+## Typed identifiers
+
+- Where a `String` represents a domain identity (ticket ID, robot label), wrap in `@JvmInline value class`.
+- Evidence: `simpl-spring-redis` uses this consistently; `simpl-core-models` partly (mixed `String` + typed).
+
+## Package naming observation
+
+- Paths under `simpl-core-models` contain `comissioning` (historical typo; form 18 § Naming). Preserve in existing modules; do not propagate to new packages — use `commissioning`.
+
+## Citations
+
+- Synthesis Apéndice B.1.1; form 18 Q1, Q7, Q8.
+- Co-loaded alongside `simpl-spring/*` rules when the `simpl-spring` capability is detected (ref: `paradius-cursor-plugin/src/lib/rule-loader.ts` — `CAPABILITY_SIBLINGS`).
+```

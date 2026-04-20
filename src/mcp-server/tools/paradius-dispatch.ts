@@ -16,10 +16,14 @@ export const PARADIUS_DISPATCH_TOOL = {
       profile: {
         type: "string",
         enum: ["simpl", "core"],
-        description: "Override profile detection.",
+        description:
+          "Override profile detection (priority over PARADIUS_PROFILE env and .paradius-profile marker).",
       },
-      budget_tokens: { type: "number" },
-      timeout_ms: { type: "number" },
+      timeout_ms: {
+        type: "number",
+        description:
+          "Hard timeout for the subagent run in ms (defaults to role.timeout_ms or 900000).",
+      },
     },
     required: ["role", "task"],
   },

@@ -1,0 +1,67 @@
+---
+description: "Spring Boot 3 auto-configuration library skeleton — canonical shape used across simpl-spring-*"
+globs: ["**/src/main/resources/META-INF/spring/*", "**/*AutoConfiguration.kt", "**/*Configuration.kt"]
+---
+
+# Boot 3 auto-config skeleton (library)
+
+## File layout
+
+```
+simpl-spring-<lib>/
+├── src/main/kotlin/com/simplautomation/<lib>/
+│   ├── ports/            (public interfaces — `*Port`)
+│   ├── internal/         (adapters — `@Component`/`@Service` with `internal` modifier)
+│   ├── models/           (data class / sealed)
+│   └── Simpl<Lib>AutoConfiguration.kt
+└── src/main/resources/
+    └── META-INF/spring/
+        └── org.springframework.boot.autoconfigure.AutoConfiguration.imports
+```
+
+## `AutoConfiguration.imports` contents
+
+- Lists fully-qualified `Simpl*AutoConfiguration` / `Simpl*Configuration` class names — one per line.
+- No `@EnableAutoConfiguration` meta-data needed (Boot 3).
+
+## Entry class
+
+- **Libraries that auto-wire adapters** use `@AutoConfiguration` (Kafka, MQTT, Delivery).
+- **Libraries that only declare beans on demand** use `@Configuration` (Redis SDK — consumed explicitly).
+- Always combine with:
+  - `@ComponentScan(basePackages = ["com.simplautomation.<lib>.internal"])` for adapter discovery.
+  - `@ConditionalOn*` to gate:
+    - `@ConditionalOnProperty(prefix = "simpl-<lib>", name = "server-uris")` — MQTT gate pattern.
+    - `@ConditionalOnMissingBean` — for substitutable defaults.
+    - `@ConditionalOnBean(<Port>)` — for opt-in flows triggered only when the app declares the port.
+
+## Properties
+
+- `@ConfigurationProperties(prefix = "simpl-<lib>")` — `data class` with `val`s (see `01-spring-ioc-and-config.mdc`).
+
+## Scheduling
+
+- **Libraries never `@EnableScheduling`.** The **app** does (Konsist enforces this in `simpl-rest-delivery` via `LibraryArchitectureTest`).
+- `simpl-rest-delivery` specifically: `SimplDeliveryWorker.processDue` is `@Scheduled`, but `@EnableScheduling` lives in the consuming app.
+
+## Visibility
+
+- Adapters are Kotlin `internal` + Spring `@Component`/`@Service`.
+- Konsist validates: no class in `<lib>.internal.*` is Kotlin `public` (ref `simpl-rest-delivery/src/test/.../LibraryArchitectureTest.kt#L48-L63`).
+
+## Tests
+
+- `src/test/.../architecture/LibraryArchitectureTest.kt` — Konsist suite.
+- Optional: `ApplicationContextRunner`-driven auto-config test (`SimplDeliveryAutoConfigurationTest.kt#L28-L45`).
+
+## Rule for the reviewer
+
+1. New library adding an auto-config class without listing it in `AutoConfiguration.imports` → block.
+2. `@EnableScheduling` inside a library → block.
+3. Public class in `<lib>.internal.*` → block (Konsist should catch; reviewer confirms).
+4. `@ConfigurationProperties` mutable `class` inside a library → request rewrite.
+
+## Citations
+
+- Synthesis § 1.2 rule 02 + Apéndice A.4.2; form 17 §B Q4–Q5; form 02 §Q2 (auto-config table).
+```

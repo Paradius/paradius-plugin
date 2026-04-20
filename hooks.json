@@ -14,9 +14,16 @@
       }
     ],
     "afterMCPExecution": [
-      { "command": "node dist/hooks/after-mcp-dispatch.mjs", "matcher": "paradius_dispatch" }
+      {
+        "command": "node dist/hooks/after-mcp-dispatch.mjs",
+        "matcher": "paradius_dispatch"
+      }
     ],
     "beforeShellExecution": [
+      {
+        "command": "node dist/hooks/before-shell-mutator-deny.mjs",
+        "failClosed": true
+      },
       {
         "command": "node dist/hooks/before-shell-agent-deny.mjs",
         "matcher": "(^|\\s|/)(cursor-agent|agent)(\\s|$)",

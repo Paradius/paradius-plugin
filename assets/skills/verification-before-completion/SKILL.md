@@ -130,6 +130,12 @@ From 24 failure memories:
 - Implications of success
 - ANY communication suggesting completion/correctness
 
+## Integration
+
+- **Upstream precondition**: `review-gates` (both Gate A and Gate B) MUST have passed before this skill is invoked for plan-scoped work. This skill is the final check AFTER review-gates, not a replacement for them.
+- **Partner skill**: `test-driven-development` — the red-green verification pattern documented in "Regression tests" is the TDD protocol.
+- **Companion**: `executing-plans` — every subtask evidence capture feeds the verification commands used here.
+
 ## The Bottom Line
 
 **No shortcuts for verification.**

@@ -46,7 +46,7 @@ Before proposing any new file/folder/cubit/widget:
 
 ## Philosophy: refactor > workaround
 
-> La solución rarísima vez es un workaround. Generalmente es un refactor para llegar a conceptos más pulidos.
+> The solution is rarely a workaround. It is usually a refactor toward cleaner concepts.
 
 **Workaround thinking**: add query param, create `PendingFocusCubit`, pass callback through navigation.
 **Refactor thinking**: the root-level provider could register this, and the API works from anywhere. Result: cleaner API.

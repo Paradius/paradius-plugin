@@ -1,0 +1,13 @@
+{
+  "name": "before-mcp-dispatch allows read intent (explore)",
+  "hook": "before-mcp-dispatch",
+  "stdin": {
+    "tool_name": "paradius_dispatch",
+    "tool_input": { "role": "explore", "task": "list files in src" }
+  },
+  "expect": {
+    "exitCode": 0,
+    "stdoutJson": { "permission": "allow" },
+    "logEventIncludes": ["hook.beforeMcpDispatch"]
+  }
+}

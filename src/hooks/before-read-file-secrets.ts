@@ -1,4 +1,5 @@
 import { emit, emitError, readStdinJson } from "../lib/hook-io.js";
+import { logParadius } from "../lib/logger.js";
 
 const HOOK = "before-read-file-secrets";
 
@@ -13,10 +14,16 @@ async function main(): Promise<void> {
   try {
     const input = await readStdinJson<Stdin>();
     const path = input.file_path ?? "";
+    const cwd = process.env.PARADIUS_CWD ?? process.cwd();
     if (!SECRET_PATTERN.test(path)) {
       emit({});
       return;
     }
+    logParadius(cwd, {
+      event: "hook.beforeReadFileSecrets",
+      file_path: path.slice(0, 500),
+      decision: "deny",
+    });
     emit({
       permission: "deny",
       user_message: `Reading of secrets file blocked by Paradius (path: ${path}).`,

@@ -1,0 +1,49 @@
+---
+description: "Actuator + Micrometer + logging posture (SIMPL) — no OTel, no Prometheus registry"
+globs: ["**/*.kt", "**/application*.yml", "**/build.gradle.kts"]
+---
+
+# Spring Actuator + observability
+
+## Current posture
+
+- `spring-boot-starter-actuator` in apps (`sss`, `rgz`, `rgado`).
+- Endpoint exposure:
+  - `rgz`, `rgado`: `management.endpoints.web.exposure.include: health,info,metrics`.
+  - `sss`: health only.
+
+## Micrometer
+
+- **Direct Micrometer API** — `MeterRegistry`, `GatewayMetrics`, `simpl.delivery.*` counters/timers/gauges.
+- **No `micrometer-registry-prometheus` declared** (form 13 Q2). **Synthesis D6 open**: adoption roadmap undecided.
+
+## Tracing
+
+- **No OpenTelemetry / Brave / Zipkin / `micrometer-tracing`** in any code.
+- Synthetic `traceId` / `spanId` Kafka headers via `KafkaProducerInterceptor.kt#L24-L34` with an OTel TODO.
+- Do not add tracing without synthesis D6 resolution.
+
+## Logging
+
+- Spring Boot structured logging: `logging.structured.format.console: logstash` — only in `sss`.
+- `rgz` / `rgado`: level configuration only (no structured output).
+- No `logback-spring.xml` / `log4j` in `sss`/`rgz`/`rgado`/`simpl-rest-gateway`/`simpl-rest-delivery`.
+- 0 MDC usage in main code.
+
+## Do not
+
+- Add `micrometer-registry-prometheus` silently.
+- Add `opentelemetry-*` dependencies.
+- Introduce `logback-spring.xml` when structured console logging works.
+- Log full request / response bodies in gateway controllers.
+
+## Rule for the reviewer
+
+1. New `opentelemetry-*` or `micrometer-tracing` dependency → block.
+2. New `logback-spring.xml` in SSS subgraph → block.
+3. `management.endpoints.web.exposure.include: *` wildcard → request the explicit list.
+
+## Citations
+
+- Synthesis § 1.2 rule 07 + Apéndice A.5.5; form 13 Q1–Q4.
+```

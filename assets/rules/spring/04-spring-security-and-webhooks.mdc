@@ -1,0 +1,57 @@
+---
+description: "Spring Security posture (mostly absent) + in-controller webhook authentication"
+globs: ["**/*Controller.kt", "**/*Controller.java", "**/application*.yml"]
+---
+
+# Spring Security + webhooks (SIMPL)
+
+## Posture
+
+- **No `spring-boot-starter-security`** in `sss` / `rgz` / `rgado`.
+- **No `@PreAuthorize` / `@EnableMethodSecurity`** — 0 hits in the SSS subgraph.
+- **No Vault, no Spring Cloud Config, no mTLS**.
+- **No `SecurityFilterChain`** configurations.
+
+## Webhook authentication — in-controller
+
+### Zendesk (`rgz`)
+
+- HMAC verification + signature headers + timestamp window.
+- Controller: `ZendeskWebhookController.kt#L47-L72`.
+- Secret: `rgz.webhook.signing-secret` → env `ZENDESK_WEBHOOK_SIGNING_SECRET`.
+- Timestamp tolerance from `RgzWebhookProperties.timestampToleranceSeconds` (default 300).
+
+### ADO (`rgado`)
+
+- Basic Auth + optional IP allowlist + optional timestamp.
+- Controller: `AdoWebhookController.kt#L40-L68`.
+- Config: `rgado.webhook.username` / `rgado.webhook.password` + `rgado.webhook.allowed-ips` (list).
+
+### Slack (outbound, `sss`)
+
+- Uses incoming webhook URL (`SLACK_WEBHOOK_URL` env). No inbound authn.
+
+## Secrets discipline
+
+- **Never commit secrets in YAML.** Use env substitution: `${ZENDESK_WEBHOOK_SIGNING_SECRET}`.
+- Missing env in prod → application fails to start. Explicit is better than silent default.
+
+## What to not introduce without an ADR
+
+- `spring-boot-starter-security` into the SSS subgraph.
+- `@EnableMethodSecurity` / `@PreAuthorize` annotations.
+- External secrets backends (Vault, AWS SM, Spring Cloud Config).
+- mTLS / internal-token-signing middleware.
+
+## Rule for the reviewer
+
+1. New webhook endpoint without in-controller signature / auth step → block.
+2. Secret hardcoded in `application.yml` → block.
+3. `spring-boot-starter-security` dependency added without a matching ADR → block.
+4. Full request body logged in a webhook controller → block (PII risk).
+
+## Citations
+
+- Synthesis § 1.2 rule 04 + Apéndice A.5.6; form 08 §Q1; form 13 §Q5-Q8.
+- Knowledge-doc: `paradius-cursor-plugin/assets/docs/paradius/kotlin-spring/webhook-security.md`.
+```

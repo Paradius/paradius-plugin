@@ -1,0 +1,14 @@
+---
+description: Plan decomposition before dispatching executors.
+alwaysApply: true
+---
+
+# Plan before dispatch
+
+Before calling any executor:
+
+- Decompose the task into atomic subtasks (one concern per dispatch).
+- State the hypothesis for each subtask explicitly in the dispatch payload.
+- Identify which subtasks are independent (→ parallel) vs sequential.
+- If the plan has >5 subtasks or touches >3 areas, escalate to Main instead of expanding scope yourself.
+- Never dispatch with a vague prompt ("help with X"); always include expected output shape and acceptance signal.

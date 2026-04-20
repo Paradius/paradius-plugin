@@ -1,0 +1,20 @@
+{
+  "name": "before-shell-mutator-deny blocks subagent (non plugin-updater) from git push",
+  "hook": "before-shell-mutator-deny",
+  "env": {
+    "PARADIUS_SUBAGENT_SESSION": "1",
+    "PARADIUS_SUBAGENT_ROLE": "implementer"
+  },
+  "stdin": {
+    "command": "git push origin main",
+    "cwd": "."
+  },
+  "expect": {
+    "exitCode": 0,
+    "stdoutJson": {
+      "permission": "deny"
+    },
+    "stdoutMatch": ["implementer", "mutator"],
+    "logEventIncludes": ["hook.beforeShellMutatorDeny"]
+  }
+}

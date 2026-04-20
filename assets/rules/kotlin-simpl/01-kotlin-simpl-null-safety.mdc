@@ -1,0 +1,48 @@
+---
+description: "Null-safety observations across simpl-spring-* libs — where !!/lateinit are acceptable"
+globs: ["**/*.kt"]
+---
+
+# SIMPL Kotlin null-safety (observed)
+
+> Extends `kotlin/01-kotlin-null-safety.mdc` with the **actual SIMPL evidence**. Enforce those canonical rules; these observations clarify where the tolerance comes from.
+
+## `!!` tolerance by module (form 18 Q4)
+
+| Module | `!!` count | Nature |
+|---|---|---|
+| `simpl-core-models` | 1 | `CoordinateExtensions.kt#L73-L74` — invariant unfeasible to express in type |
+| `simpl-spring-kafka` | 23 | Spring listener plumbing (message/header conversion) |
+| `simpl-spring-redis` | 44 | `StringRedisTemplate.opsForValue().get(…)!!` patterns |
+| `simpl-spring-mqtt` | 46 | Paho v5 headers / payload interop |
+| `simpl-rest-delivery` | 5 | Lua script result unwrap |
+| `simpl-rest-gateway` | 0 | — |
+
+**Rule**: the counts above bound the acceptable baseline. New `!!` outside these modules requires justification in a line comment above, per canonical rule.
+
+## `lateinit var` placement
+
+- **Allowed**: Spring infra (`@Autowired` private fields in `@Configuration` / framework plumbing), JPA managed entities, `@BeforeEach`-initialized test fixtures.
+- **Forbidden in domain `simpl-core-models`** — 0 `lateinit` in `src/main`.
+- Infra counts (`lateinit` across all .kt in `src/main`): kafka 628, redis 568, mqtt 244, delivery 7, gateway 0 (form 18 Q4).
+
+## `requireNotNull` / `checkNotNull` usage
+
+- `simpl-core-models`: 0 of either (invariants expressed through non-nullable types).
+- Libs use `requireNotNull` / `checkNotNull` at I/O seams where types cannot carry the contract.
+
+## Platform types from Java interop
+
+- Spring Kafka / MQTT / Redis APIs return platform types. Wrap at the adapter boundary in `internal/`, expose non-null or explicit `?` to `ports/`.
+
+## Reviewer checks (for `kotlin-spring-code-reviewer`)
+
+1. New `!!` in `simpl-core-models` → block.
+2. New `lateinit` in `simpl-core-models` → block.
+3. New `!!` in an I/O lib that is not adjacent to the Spring-mandated path → require justification.
+4. `requireNotNull` without a message lambda → request rewrite.
+
+## Citations
+
+- Synthesis § 1.1 rule 01 + form 18 Q4 tabla.
+```

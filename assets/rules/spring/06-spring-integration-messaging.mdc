@@ -1,0 +1,47 @@
+---
+description: "Spring Kafka + Spring Integration MQTT usage — SIMPL wrapper discipline"
+globs: ["**/*.kt", "**/*.java"]
+---
+
+# Spring Kafka + MQTT
+
+## Kafka (via `simpl-spring-kafka`)
+
+- **`@KafkaListener` lives only inside `simpl-spring-kafka.internal.*`.** Apps consume via `*ConsumerPort`.
+- Topic constants centralized in `simpl-spring-kafka/.../PrivateTopics.kt` (`internal` visibility).
+- Group-id = service name (`rgz`/`rgado`/`sss`) in `application.yml`.
+- Serialization: **JSON via Jackson** (`JsonSerializer(isAddTypeInfo=false)` + `BytesJsonMessageConverter`). No Avro / Protobuf.
+- Error handler: `DefaultErrorHandler` + `FixedBackOff(5000ms, 3)` — hard-coded in `SimplSpringKafkaExceptionHandler.kt#L16-L26`.
+- Non-retryable: `ListenerExecutionFailedException`, `MessageConversionException`.
+- **No DLQ** — 0 `DeadLetterPublishingRecoverer` hits. Errors surfaced to app via `ExceptionHandlerPort`. **Synthesis D7 open**: is "no DLQ" intentional?
+
+## MQTT (via `simpl-spring-mqtt`)
+
+- Spring Integration MQTT + Paho v5 (`org.eclipse.paho:org.eclipse.paho.mqttv5.client:1.2.5`).
+- Gate: `simpl-mqtt.server-uris` (auto-config is dormant when unset).
+- Effective QoS: `MqttQOS.QOS_1_AT_LEAST_ONCE`. Property `simpl-mqtt.default-qos` defaults to 2 but is unread (**synthesis D2 open**).
+- Exception: `RobotConfigurationJsonPublisherAdapter` uses `QOS_2_EXACTLY_ONCE`.
+- Reconnect: `MqttConnectionOptions.isAutomaticReconnect = true`.
+- **Not part of the SSS subgraph** — adopted by `pop`/`urs`/`rvs`/`avs` only.
+
+## Publishing (apps)
+
+- Inject the `*PublisherPort` interface. Do not construct `KafkaTemplate` or `RestTemplate` in services for write paths.
+- Example: `rgz/ZendeskWebhookController` injects `ZendeskCommentReceivedPublisherPort`, not `KafkaTemplate`.
+
+## Tracing headers
+
+- Synthetic `traceId` / `spanId` set by `KafkaProducerInterceptor.kt#L24-L34` with an OTel TODO. **Do not add real Micrometer Tracing / OTel without synthesis D6 resolution.**
+
+## Rule for the reviewer
+
+1. `@KafkaListener` in an app main module → block. Move inside `simpl-spring-kafka.internal.*` or use the port.
+2. `KafkaTemplate` injected directly in a service for write path → block.
+3. Topic string inlined in `rgz`/`rgado`/`sss` main → block. Import from `PrivateTopics`.
+4. `DeadLetterPublishingRecoverer` introduced without an ADR → block (synthesis D7 open).
+
+## Citations
+
+- Synthesis § 1.2 rule 06 + Apéndice A.3.3, A.3.4; form 04 Q1, Q3; form 05 Q1, Q3; form 15 Q2.
+- Knowledge-docs: `kafka-conventions.md`, `mqtt-conventions.md`.
+```
