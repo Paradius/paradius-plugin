@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { extractHooks } from "../../scripts/lib/gen-overview/extract-hooks.mjs";
 
 const pluginRoot = resolve(fileURLToPath(new URL("../../", import.meta.url)));
-const hooksJsonPath = resolve(pluginRoot, "hooks.json");
+const hooksJsonPath = resolve(pluginRoot, "hooks/hooks-cursor.json");
 
 test("beforeMCPExecution hook is failClosed with timeout=10", async () => {
   const snap = await extractHooks();
@@ -34,7 +34,7 @@ test("beforeReadFile secrets hook is failClosed", async () => {
   assert.equal(h.failClosed, true);
 });
 
-test("mutator-deny comes BEFORE agent-deny in hooks.json beforeShellExecution order", async () => {
+test("mutator-deny comes BEFORE agent-deny in hooks-cursor.json beforeShellExecution order", async () => {
   const raw = JSON.parse(await readFile(hooksJsonPath, "utf8"));
   const shells = raw.hooks.beforeShellExecution;
   assert.equal(shells.length, 2);

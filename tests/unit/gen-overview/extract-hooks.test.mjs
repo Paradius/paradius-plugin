@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { extractHooks } from "../../../scripts/lib/gen-overview/extract-hooks.mjs";
 
-test("extractHooks reads hooks.json and emits normalized entries", async () => {
+test("extractHooks reads hooks/hooks-cursor.json and emits normalized entries", async () => {
   const snap = await extractHooks();
   assert.ok(Array.isArray(snap.entries));
   assert.ok(snap.entries.length >= 6);

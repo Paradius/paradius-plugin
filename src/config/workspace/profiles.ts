@@ -6,7 +6,7 @@ import { hasSimplMarker } from "./capabilities.js";
 /**
  * Declared organization/scope names. Never heuristically guessed — the user
  * picks one by env var or marker file. Add a new org scope by appending to
- * this tuple (and creating the matching `assets/rules/<name>/` folder).
+ * this tuple (and creating the matching `rules/<name>/` folder).
  */
 export const PROFILES = ["simpl", "core"] as const;
 export type ProfileName = (typeof PROFILES)[number];

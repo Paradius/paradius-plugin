@@ -1,6 +1,6 @@
 # Rules injection (Main vs coordinator vs executor)
 
-Paradius loads markdown rules from `assets/rules/` based on **tier**, **profile**, **capabilities**, and **role**. Understanding this avoids duplicating content in the wrong tier folder.
+Paradius loads markdown rules from `rules/` based on **tier**, **profile**, **capabilities**, and **role**. Understanding this avoids duplicating content in the wrong tier folder.
 
 ## Pipeline
 

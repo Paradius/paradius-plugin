@@ -30,7 +30,7 @@ test("no 'Gabriel' or 'Pedrito' in docs", async () => {
 });
 
 test("no 'Gabriel' or 'Pedrito' in rules", async () => {
-  const root = resolve(pluginRoot, "assets/rules");
+  const root = resolve(pluginRoot, "rules");
   const offenders = await scanScope(root, ["**/*.mdc"]);
   assert.deepEqual(offenders, []);
 });

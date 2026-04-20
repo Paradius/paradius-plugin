@@ -33,7 +33,7 @@ if (process.env.PARADIUS_SKIP_SANDBOX_CHECK !== "1") {
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = resolve(__dirname, "..");
-const ASSETS_DIR = join(PLUGIN_ROOT, "assets");
+const ASSETS_DIR = PLUGIN_ROOT;
 
 function jlog(type, payload = {}) {
   process.stdout.write(`${JSON.stringify({ ts: new Date().toISOString(), type, ...payload })}\n`);

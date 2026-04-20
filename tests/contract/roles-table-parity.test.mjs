@@ -52,8 +52,8 @@ async function collectRefs(root, extTest, mode) {
   return found;
 }
 
-test("every role reference in assets/agents/**/*.md points to a real role", async () => {
-  const agentsDir = resolve(pluginRoot, "assets/agents");
+test("every role reference in agents/**/*.md points to a real role", async () => {
+  const agentsDir = resolve(pluginRoot, "agents");
   const refs = await collectRefs(agentsDir, (n) => n.endsWith(".md"), "default");
   const unknown = [...refs.keys()].filter((n) => !known.has(n));
   if (unknown.length > 0) {
@@ -62,8 +62,8 @@ test("every role reference in assets/agents/**/*.md points to a real role", asyn
   }
 });
 
-test("every role reference in assets/rules/**/*.{md,mdc} points to a real role", async () => {
-  const rulesDir = resolve(pluginRoot, "assets/rules");
+test("every role reference in rules/**/*.{md,mdc} points to a real role", async () => {
+  const rulesDir = resolve(pluginRoot, "rules");
   const refs = await collectRefs(
     rulesDir,
     (n) => n.endsWith(".md") || n.endsWith(".mdc"),
@@ -72,7 +72,7 @@ test("every role reference in assets/rules/**/*.{md,mdc} points to a real role",
   const unknown = [...refs.keys()].filter((n) => !known.has(n));
   if (unknown.length > 0) {
     const detail = unknown.map((u) => `${u} at ${refs.get(u)[0]}`).join("; ");
-    assert.fail(`assets/rules references unknown roles: ${detail}`);
+    assert.fail(`rules/ references unknown roles: ${detail}`);
   }
 });
 

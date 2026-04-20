@@ -7,13 +7,13 @@ import { ROLES_TABLE } from "../../dist/config/roles/data.mjs";
 
 const pluginRoot = resolve(fileURLToPath(new URL("../../", import.meta.url)));
 
-/** Roles with an on-disk body (explicit body_path or default assets/agents/<name>.md). */
+/** Roles with an on-disk body (explicit body_path or default agents/<name>.md). */
 async function rolesWithBodies() {
   const out = [];
   for (const [name, cfg] of Object.entries(ROLES_TABLE)) {
     const bodyPath = cfg.body_path
       ? resolve(pluginRoot, cfg.body_path)
-      : resolve(pluginRoot, "assets/agents", `${name}.md`);
+      : resolve(pluginRoot, "agents", `${name}.md`);
     try {
       await access(bodyPath);
       out.push({ name, bodyPath });
@@ -25,8 +25,8 @@ async function rolesWithBodies() {
 }
 
 describe("agent bodies — decisions / ROLES_TABLE parity", () => {
-  it("every *.md in assets/agents/ maps to a ROLES_TABLE key", async () => {
-    const agentsDir = resolve(pluginRoot, "assets/agents");
+  it("every *.md in agents/ maps to a ROLES_TABLE key", async () => {
+    const agentsDir = resolve(pluginRoot, "agents");
     const names = new Set(Object.keys(ROLES_TABLE));
     const files = await readdir(agentsDir, { withFileTypes: true });
     const orphans = [];

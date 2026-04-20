@@ -8,7 +8,7 @@ import { detectCapabilities } from "../../dist/config/workspace/capabilities.mjs
 import { loadRules } from "../../dist/lib/rule-loader.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const ASSETS_RULES = resolve(__dirname, "../../assets/rules");
+const ASSETS_RULES = resolve(__dirname, "../../rules");
 
 async function simplSpringWorkspace(root) {
   await writeFile(join(root, "settings.gradle.kts"), 'rootProject.name = "demo"\n');

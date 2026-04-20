@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const RULES_DIR = resolve(__dirname, "../../assets/rules/simpl-spring");
+const RULES_DIR = resolve(__dirname, "../../rules/simpl-spring");
 
 const RULES = [
   "00-simpl-spring-architecture.mdc",
@@ -18,7 +18,7 @@ const RULES = [
 
 describe("simpl-spring/ rule profile", () => {
   it("folder exists", () => {
-    assert.ok(existsSync(RULES_DIR), "assets/rules/simpl-spring/ not found");
+    assert.ok(existsSync(RULES_DIR), "rules/simpl-spring/ not found");
   });
 
   it("every rule file exists", () => {

@@ -36,5 +36,5 @@
 
 ## Rule-author reference
 
-- Observation rule: `paradius-cursor-plugin/assets/rules/simpl-spring/02-simpl-spring-messaging-conventions.mdc`.
+- Observation rule: `paradius-cursor-plugin/rules/simpl-spring/02-simpl-spring-messaging-conventions.mdc`.
 ```

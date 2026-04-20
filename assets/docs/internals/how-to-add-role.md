@@ -25,7 +25,7 @@ Open `src/config/roles/data.ts` and add an entry to `ROLES_TABLE`:
 
 ## 4. Agent body (coordinators)
 
-If the role needs a dedicated system/body file, add `assets/agents/<role>.md` and set `body_path` in data. Tooling or docs should reference that path consistently.
+If the role needs a dedicated system/body file, add `agents/<role>.md` and set `body_path` in data. Tooling or docs should reference that path consistently.
 
 ## 5. Tests
 

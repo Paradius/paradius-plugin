@@ -62,7 +62,7 @@ com.simplautomation.<lib>/
 
 ## Rule-author references
 
-- `paradius-cursor-plugin/assets/rules/spring/02-spring-boot-autoconfig-skeleton.mdc`
-- `paradius-cursor-plugin/assets/rules/simpl-spring/01-simpl-spring-ports-and-adapters.mdc`
-- `paradius-cursor-plugin/assets/rules/simpl-spring/05-simpl-spring-architecture-tests.mdc`
+- `paradius-cursor-plugin/rules/spring/02-spring-boot-autoconfig-skeleton.mdc`
+- `paradius-cursor-plugin/rules/simpl-spring/01-simpl-spring-ports-and-adapters.mdc`
+- `paradius-cursor-plugin/rules/simpl-spring/05-simpl-spring-architecture-tests.mdc`
 ```

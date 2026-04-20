@@ -24,8 +24,8 @@ Context: P0 blockers and 5 P1 items are already fixed on the current branch. Thi
 
 `src/config/workspace/profiles.ts` and `src/config/workspace/capabilities.ts` are **orthogonal**:
 
-- `PROFILES = ["simpl", "core"]` — **organization scope**. Picks which `assets/rules/simpl/` pack is loaded.
-- `CAPABILITIES = { flutter, kotlin, spring, "simpl-spring" }` — **tech-stack flags**. Auto-detected from disk artifacts (`pubspec.yaml`, `build.gradle.kts` content, etc.). Picks which `assets/rules/<capability>/` pack is loaded per role tokens.
+- `PROFILES = ["simpl", "core"]` — **organization scope**. Picks which `rules/simpl/` pack is loaded.
+- `CAPABILITIES = { flutter, kotlin, spring, "simpl-spring" }` — **tech-stack flags**. Auto-detected from disk artifacts (`pubspec.yaml`, `build.gradle.kts` content, etc.). Picks which `rules/<capability>/` pack is loaded per role tokens.
 
 Do NOT collapse the two. Tickets below are written to add auto-detection to `profiles` (org scope) and leverage the existing `capabilities` for tech-stack defaults — they do not mix concerns.
 
@@ -34,7 +34,7 @@ Do NOT collapse the two. Tickets below are written to add auto-detection to `pro
 ## T1 — Profile auto-detection (org scope: simpl vs core)
 
 ### Why
-A fresh Simpl repo with no `.paradius-profile` falls through to `core`, which means `resolveProfileRuleInclusions` never sets `includeSimpl = true` and the `assets/rules/simpl/` rule pack never ships to coordinators/executors. Developers currently must either `export PARADIUS_PROFILE=simpl` or hand-write the marker file. Profile auto-detect closes that gap for the thesis ("≥6 parallel dispatches, zero setup friction") without breaking the explicit-override contract.
+A fresh Simpl repo with no `.paradius-profile` falls through to `core`, which means `resolveProfileRuleInclusions` never sets `includeSimpl = true` and the `rules/simpl/` rule pack never ships to coordinators/executors. Developers currently must either `export PARADIUS_PROFILE=simpl` or hand-write the marker file. Profile auto-detect closes that gap for the thesis ("≥6 parallel dispatches, zero setup friction") without breaking the explicit-override contract.
 
 Original spec listed `flutter-app`, `dart-sdk`, `kotlin-spring` as profile values — those are already handled by `CAPABILITIES` in `src/config/workspace/capabilities.ts` and must NOT be added to `PROFILES`. Scope T1 strictly to **simpl vs core org detection**.
 
@@ -47,7 +47,7 @@ Original spec listed `flutter-app`, `dart-sdk`, `kotlin-spring` as profile value
 - `src/config/workspace/capabilities.ts` (110 lines). Reuse `hasSimplMarker` (L61–L64) — it already reads `group = "com.simplautomation"` and `com.simplautomation:simpl-*` coordinates from Gradle modules.
 - `src/hooks/session-start.ts` at L35 calls `detectProfile(cwd, process.env)` and logs `profileSource` at L216. No changes needed there once `detectProfile` is extended.
 - `tests/unit/profiles.test.mjs` and `tests/unit/profiles-resolve.test.mjs` — add table-driven cases; do not rewrite.
-- Rule packs verified present in `assets/rules/`: `core/`, `simpl/`, `coordinator/`, `main/`, `flutter/`, `kotlin/`, `kotlin-simpl/`, `simpl-spring/`, `spring/`.
+- Rule packs verified present in `rules/`: `core/`, `simpl/`, `coordinator/`, `main/`, `flutter/`, `kotlin/`, `kotlin-simpl/`, `simpl-spring/`, `spring/`.
 
 ### What (exact change)
 1. In `src/config/workspace/profiles.ts`, extend `DetectionSource` with `"auto"`.

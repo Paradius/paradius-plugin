@@ -38,5 +38,5 @@
 
 ## Rule-author reference
 
-- `paradius-cursor-plugin/assets/rules/spring/04-spring-security-and-webhooks.mdc`.
+- `paradius-cursor-plugin/rules/spring/04-spring-security-and-webhooks.mdc`.
 ```

@@ -5,7 +5,7 @@ import { type RoleConfig, RoleConfigSchema } from "./schema.js";
 
 export const REMOVED_ROLES: Readonly<Record<string, string>> = Object.freeze({
   outlier:
-    "Use skill 'outlier-brainstorm' (assets/skills/outlier-brainstorm/) instead of dispatching this role.",
+    "Use skill 'outlier-brainstorm' (skills/outlier-brainstorm/) instead of dispatching this role.",
 });
 
 /** Rule packs merged into `code-reviewer` (never duplicated by loadRules elsewhere). */

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 const pluginRoot = resolve(fileURLToPath(new URL("../../", import.meta.url)));
 
 test("manifest matcher catches `env FOO=1 cursor-agent --print`", async () => {
-  const hooks = JSON.parse(await readFile(resolve(pluginRoot, "hooks.json"), "utf8"));
+  const hooks = JSON.parse(await readFile(resolve(pluginRoot, "hooks/hooks-cursor.json"), "utf8"));
   const entry = hooks.hooks.beforeShellExecution.find((h) =>
     h.command.includes("before-shell-agent-deny"),
   );

@@ -64,8 +64,7 @@ export async function runDispatch(
   const parsedIn = DispatchInputSchema.safeParse(input);
   if (!parsedIn.success) return failureOutput("INVALID_ARGUMENT", parsedIn.error.message);
   const cwd = deps?.cwd ?? process.cwd();
-  const assetsDir =
-    deps?.assetsDir ?? join(fileURLToPath(new URL("../../assets", import.meta.url)));
+  const assetsDir = deps?.assetsDir ?? fileURLToPath(new URL("../..", import.meta.url));
   const env = deps?.env ?? process.env;
 
   const [profileDetection, capabilities] = await Promise.all([

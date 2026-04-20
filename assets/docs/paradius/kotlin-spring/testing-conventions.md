@@ -38,6 +38,6 @@
 
 ## Rule-author reference
 
-- `paradius-cursor-plugin/assets/rules/kotlin/05-kotlin-testing-idioms.mdc`.
+- `paradius-cursor-plugin/rules/kotlin/05-kotlin-testing-idioms.mdc`.
 - Role: `kotlin-spring-test-writer` in `paradius-cursor-plugin/src/config/roles/data.ts`.
 ```

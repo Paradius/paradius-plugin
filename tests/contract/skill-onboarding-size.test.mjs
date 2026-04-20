@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const pluginRoot = resolve(fileURLToPath(new URL("../../", import.meta.url)));
-const skillPath = resolve(pluginRoot, "assets/skills/using-plugin/SKILL.md");
+const skillPath = resolve(pluginRoot, "skills/using-plugin/SKILL.md");
 
 test("using-plugin SKILL.md is ≤120 lines", async () => {
   const src = await readFile(skillPath, "utf8");
@@ -14,7 +14,7 @@ test("using-plugin SKILL.md is ≤120 lines", async () => {
 });
 
 test("using-plugin has a references/ directory with >=2 files", async () => {
-  const refs = await readdir(resolve(pluginRoot, "assets/skills/using-plugin/references"));
+  const refs = await readdir(resolve(pluginRoot, "skills/using-plugin/references"));
   const md = refs.filter((f) => f.endsWith(".md"));
   assert.ok(md.length >= 2);
 });

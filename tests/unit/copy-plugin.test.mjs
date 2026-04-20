@@ -22,12 +22,13 @@ describe("copyPlugin", () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it("fresh copy excludes dirs and copies dist/assets/plugin", async () => {
+  it("fresh copy excludes dirs and copies dist/assets/.cursor-plugin", async () => {
     await mkdir(join(sourceDir, "dist"), { recursive: true });
     await writeFile(join(sourceDir, "dist", "a.mjs"), "a", "utf8");
     await mkdir(join(sourceDir, "assets"), { recursive: true });
     await writeFile(join(sourceDir, "assets", "foo.json"), "{}", "utf8");
-    await writeFile(join(sourceDir, "plugin.json"), "{}", "utf8");
+    await mkdir(join(sourceDir, ".cursor-plugin"), { recursive: true });
+    await writeFile(join(sourceDir, ".cursor-plugin", "plugin.json"), "{}", "utf8");
     await mkdir(join(sourceDir, "node_modules", "x"), { recursive: true });
     await writeFile(join(sourceDir, "node_modules", "x", "p.js"), "1", "utf8");
     await mkdir(join(sourceDir, ".git"), { recursive: true });
@@ -36,17 +37,20 @@ describe("copyPlugin", () => {
     await copyPlugin({ sourceDir, destDir });
 
     await readFile(join(destDir, "dist", "a.mjs"), "utf8");
+    await readFile(join(destDir, ".cursor-plugin", "plugin.json"), "utf8");
     await readFile(join(destDir, "assets", "foo.json"), "utf8");
     await assert.rejects(readFile(join(destDir, "node_modules", "x", "p.js")));
     await assert.rejects(readFile(join(destDir, ".git", "HEAD")));
   });
 
-  it("overwrite replaces mutated plugin.json", async () => {
-    await writeFile(join(sourceDir, "plugin.json"), "SOURCE", "utf8");
+  it("overwrite replaces mutated .cursor-plugin/plugin.json", async () => {
+    await mkdir(join(sourceDir, ".cursor-plugin"), { recursive: true });
+    await writeFile(join(sourceDir, ".cursor-plugin", "plugin.json"), "SOURCE", "utf8");
     await mkdir(destDir, { recursive: true });
-    await writeFile(join(destDir, "plugin.json"), "DEST", "utf8");
+    await mkdir(join(destDir, ".cursor-plugin"), { recursive: true });
+    await writeFile(join(destDir, ".cursor-plugin", "plugin.json"), "DEST", "utf8");
     await copyPlugin({ sourceDir, destDir });
-    assert.equal(await readFile(join(destDir, "plugin.json"), "utf8"), "SOURCE");
+    assert.equal(await readFile(join(destDir, ".cursor-plugin", "plugin.json"), "utf8"), "SOURCE");
   });
 
   it("orphan cleanup removes files gone from source", async () => {
@@ -64,7 +68,8 @@ describe("copyPlugin", () => {
     await writeFile(join(sourceDir, "tsconfig.json"), "{}", "utf8");
     await mkdir(join(sourceDir, "assets"), { recursive: true });
     await writeFile(join(sourceDir, "assets", "nested.json"), "[]", "utf8");
-    await writeFile(join(sourceDir, "plugin.json"), "{}", "utf8");
+    await mkdir(join(sourceDir, ".cursor-plugin"), { recursive: true });
+    await writeFile(join(sourceDir, ".cursor-plugin", "plugin.json"), "{}", "utf8");
     await copyPlugin({ sourceDir, destDir });
     await assert.rejects(readFile(join(destDir, "tsconfig.json")));
     assert.equal(await readFile(join(destDir, "assets", "nested.json"), "utf8"), "[]");
@@ -72,13 +77,15 @@ describe("copyPlugin", () => {
 
   it("hidden dotfile at root is copied", async () => {
     await writeFile(join(sourceDir, ".cursor-rules-secret"), "x", "utf8");
-    await writeFile(join(sourceDir, "plugin.json"), "{}", "utf8");
+    await mkdir(join(sourceDir, ".cursor-plugin"), { recursive: true });
+    await writeFile(join(sourceDir, ".cursor-plugin", "plugin.json"), "{}", "utf8");
     await copyPlugin({ sourceDir, destDir });
     assert.equal(await readFile(join(destDir, ".cursor-rules-secret"), "utf8"), "x");
   });
 
   it("second copy is idempotent with zero removals", async () => {
-    await writeFile(join(sourceDir, "plugin.json"), "{}", "utf8");
+    await mkdir(join(sourceDir, ".cursor-plugin"), { recursive: true });
+    await writeFile(join(sourceDir, ".cursor-plugin", "plugin.json"), "{}", "utf8");
     await mkdir(join(sourceDir, "dist"), { recursive: true });
     await writeFile(join(sourceDir, "dist", "x.mjs"), "1", "utf8");
     await copyPlugin({ sourceDir, destDir });

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { copyPlugin, setExecutableBits } from "./lib/copy-plugin.mjs";
 import { resolveInstallDestDir } from "./lib/install-dest.mjs";
 import { readInstallState, writeInstallState } from "./lib/install-state.mjs";
+import { rewriteMcpAbsolutePaths } from "./lib/rewrite-mcp-paths.mjs";
 
 async function recordInstallState({ destDir, sourceRepoPath, previous_sha }) {
   const shaResult = spawnSync("git", ["-C", sourceRepoPath, "rev-parse", "HEAD"], {
@@ -51,6 +52,15 @@ async function main() {
   console.log(
     `paradius install: ${result.copied} copied, ${result.removed} removed (${result.durationMs}ms)`,
   );
+  // Cursor launches MCP servers with cwd = user home, so any `dist/…mjs` style
+  // relative path in the shipped mcp.json fails with MODULE_NOT_FOUND. Rewrite
+  // those to absolute paths rooted at the install destination.
+  const mcpRewrite = await rewriteMcpAbsolutePaths(destDir);
+  if (mcpRewrite.present) {
+    console.log(
+      `paradius install: mcp.json ${mcpRewrite.rewritten > 0 ? `rewritten (${mcpRewrite.rewritten} path${mcpRewrite.rewritten === 1 ? "" : "s"})` : "absolute paths already"}`,
+    );
+  }
   await recordInstallState({ destDir, sourceRepoPath: sourceDir, previous_sha });
 }
 

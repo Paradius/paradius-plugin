@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const pluginRoot = resolve(fileURLToPath(new URL("../../../", import.meta.url)));
-const hooksJsonPath = resolve(pluginRoot, "hooks.json");
+const hooksJsonPath = resolve(pluginRoot, "hooks/hooks-cursor.json");
 
 /**
  * @typedef {Object} HookEntry

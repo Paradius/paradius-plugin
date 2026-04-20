@@ -20,7 +20,7 @@ function clientFactoryFor(mockPath) {
 
 async function setupSandbox() {
   const cwd = await mkdtemp(join(tmpdir(), "paradius-ap-disp-"));
-  const assetsDir = join(cwd, "assets");
+  const assetsDir = cwd;
   await mkdir(join(assetsDir, "agents"), { recursive: true });
   await mkdir(join(assetsDir, "rules", "core"), { recursive: true });
   await writeFile(join(assetsDir, "agents", "implementer.md"), "Impl body", "utf8");

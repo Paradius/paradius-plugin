@@ -29,11 +29,11 @@ export const RoleConfigSchema = z.object({
   timeout_ms: z.number().positive().optional(),
   permission_policy: z.enum(["strict-read-only", "standard", "permissive"]).optional(),
   /**
-   * Optional pointer to a Markdown file under `assets/agents/` whose body is
+   * Optional pointer to a Markdown file under `agents/` whose body is
    * injected into the role's system prompt.
    *
    * Intentionally unique to `plugin-updater`. Every other role's body is derived
-   * from `assets/agents/<role>.md` by convention. The plugin-updater lifecycle is
+   * from `agents/<role>.md` by convention. The plugin-updater lifecycle is
    * typed code (`src/roles/plugin-updater/index.ts`), not a prompt; `body_path`
    * documents that lifecycle for readers beside the implementation.
    */

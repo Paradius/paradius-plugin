@@ -45,6 +45,6 @@
 
 ## Rule-author references
 
-- Rule: `paradius-cursor-plugin/assets/rules/spring/03-spring-data-and-redis.mdc`.
-- Observation rule: `paradius-cursor-plugin/assets/rules/simpl-spring/03-simpl-spring-redis-and-idempotency.mdc`.
+- Rule: `paradius-cursor-plugin/rules/spring/03-spring-data-and-redis.mdc`.
+- Observation rule: `paradius-cursor-plugin/rules/simpl-spring/03-simpl-spring-redis-and-idempotency.mdc`.
 ```

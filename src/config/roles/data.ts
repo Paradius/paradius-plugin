@@ -179,7 +179,7 @@ export const ROLES_TABLE: Record<string, RoleConfig> = {
     rules: ["core"],
     default_intent: "modify",
     max_dispatches_per_session: 15,
-    body_path: "assets/agents/plugin-updater.md",
+    body_path: "agents/plugin-updater.md",
     knowledge_docs: "assets/docs/internals/*",
     git_scope: "full",
     dev_repo_only: true,

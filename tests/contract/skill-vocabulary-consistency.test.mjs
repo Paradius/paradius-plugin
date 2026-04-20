@@ -26,7 +26,7 @@ function isDefinitionLine(line) {
 }
 
 test("using-plugin SKILL.md does not use forbidden words it prohibits", async () => {
-  const src = await load("assets/skills/using-plugin/SKILL.md");
+  const src = await load("skills/using-plugin/SKILL.md");
   const offenders = [];
   for (const word of FORBIDDEN) {
     const re = new RegExp(`\\b${word}\\b`, "i");
@@ -40,7 +40,7 @@ test("using-plugin SKILL.md does not use forbidden words it prohibits", async ()
 });
 
 test("forbidden-vocabulary.md examples do NOT use forbidden words", async () => {
-  const src = await load("assets/skills/using-plugin/references/forbidden-vocabulary.md");
+  const src = await load("skills/using-plugin/references/forbidden-vocabulary.md");
   const hits = [];
   const lines = src.split("\n");
   for (let i = 0; i < lines.length; i++) {

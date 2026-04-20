@@ -5,8 +5,8 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const SKILLS_DIR = resolve(__dirname, "..", "..", "assets", "skills");
-const AGENTS_DIR = resolve(__dirname, "..", "..", "assets", "agents");
+const SKILLS_DIR = resolve(__dirname, "..", "..", "skills");
+const AGENTS_DIR = resolve(__dirname, "..", "..", "agents");
 
 const REQUIRED_SKILLS = [
   "using-plugin",

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { ROLE_NAMES } from "../../dist/config/roles/index.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const AGENTS_DIR = resolve(__dirname, "..", "..", "assets", "agents");
+const AGENTS_DIR = resolve(__dirname, "..", "..", "agents");
 
 async function fileExists(path) {
   try {
@@ -18,7 +18,7 @@ async function fileExists(path) {
 }
 
 describe("role/agent-body invariant", () => {
-  it("every role in ROLES_TABLE has a corresponding assets/agents/<role>.md file", async () => {
+  it("every role in ROLES_TABLE has a corresponding agents/<role>.md file", async () => {
     const missing = [];
     for (const role of ROLE_NAMES) {
       const p = join(AGENTS_DIR, `${role}.md`);

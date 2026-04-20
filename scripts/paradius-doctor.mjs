@@ -93,7 +93,7 @@ async function runChecks() {
   }
 
   let sourceOk = true;
-  for (const name of ["plugin.json", "hooks.json", "mcp.json"]) {
+  for (const name of [".cursor-plugin/plugin.json", "hooks/hooks-cursor.json", "mcp.json"]) {
     try {
       await stat(join(pluginRoot, name));
     } catch {
@@ -108,7 +108,7 @@ async function runChecks() {
 
   const hookIds = [];
   try {
-    const hj = JSON.parse(await readFile(join(pluginRoot, "hooks.json"), "utf8"));
+    const hj = JSON.parse(await readFile(join(pluginRoot, "hooks/hooks-cursor.json"), "utf8"));
     collectHookIds(hj.hooks, hookIds);
   } catch {
     hookIds.length = 0;
@@ -160,7 +160,7 @@ async function runChecks() {
   }
   rows.push({ mark: "info", label: "assets parity", detail: parityDetail });
 
-  const manifests = ["plugin.json", "hooks.json", "mcp.json"];
+  const manifests = [".cursor-plugin/plugin.json", "hooks/hooks-cursor.json", "mcp.json"];
   let manifestOk = true;
   const roots = [pluginRoot];
   if (installDestOk) roots.push(destRoot);

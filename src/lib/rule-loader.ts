@@ -21,7 +21,7 @@ export const CAPABILITY_SIBLINGS: Readonly<Record<string, readonly string[]>> = 
 export type RuleLoaderTier = "main" | "coordinator" | "executor";
 
 export interface LoadRulesOptions {
-  /** Absolute path to `assets/rules` (contains `core/`, `flutter/`, …). */
+  /** Absolute path to `rules/` (contains `core/`, `flutter/`, …). */
   assetsDir: string;
   profile: ProfileName;
   capabilities: CapabilityFlags;
@@ -32,7 +32,7 @@ export interface LoadRulesOptions {
    * decide inclusion of `flutter/` and `simpl/`. Use `[]` for Main IDE rules.
    */
   tokens: RuleToken[];
-  /** When `plugin-updater`, coordinator tier also loads `assets/docs/internals/*.md`. */
+  /** When `plugin-updater`, coordinator tier also loads `assets/docs/internals/*.md` (under plugin root). */
   role?: string;
 }
 
@@ -78,11 +78,11 @@ async function loadDirRulesStrip(assetsDir: string, name: string, strip: boolean
 }
 
 /**
- * Loads `assets/docs/internals/*.md` (relative to `assets/rules`) for plugin-updater knowledge.
+ * Loads `assets/docs/internals/*.md` for plugin-updater knowledge (rules live in `rules/`; docs stay under `assets/docs/`).
  * Frontmatter is preserved (concatenated as-is).
  */
 async function loadInternalsDocs(rulesAssetsDir: string): Promise<string> {
-  const dir = join(rulesAssetsDir, "..", "docs", "internals");
+  const dir = join(rulesAssetsDir, "..", "assets", "docs", "internals");
   let files: string[];
   try {
     files = await readdir(dir);

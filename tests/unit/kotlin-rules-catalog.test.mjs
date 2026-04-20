@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const RULES_DIR = resolve(__dirname, "../../assets/rules/kotlin");
+const RULES_DIR = resolve(__dirname, "../../rules/kotlin");
 
 const RULES = [
   "00-kotlin-best-practices.mdc",
@@ -18,7 +18,7 @@ const RULES = [
 
 describe("kotlin/ canonical rule profile", () => {
   it("folder exists", () => {
-    assert.ok(existsSync(RULES_DIR), "assets/rules/kotlin/ not found");
+    assert.ok(existsSync(RULES_DIR), "rules/kotlin/ not found");
   });
 
   it("every rule file exists", () => {

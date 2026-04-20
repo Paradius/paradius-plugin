@@ -86,15 +86,15 @@ No Opus alias: Main session may be Opus (implicit); declared roles must not (enf
 
 | Kind | Count | Path | Consumed by |
 |---|---|---|---|
-| Core rules (always load) | 6 | [`assets/rules/core/`](../../rules/core/) | all tiers |
-| Main rules | 3 | [`assets/rules/main/`](../../rules/main/) | Main only, injected by `sessionStart` |
-| Coordinator rules | 5 | [`assets/rules/coordinator/`](../../rules/coordinator/) | coordinators, injected by dispatcher |
-| Profile rules (flutter / simpl) | 8 + 13 | [`assets/rules/flutter/`](../../rules/flutter/), [`assets/rules/simpl/`](../../rules/simpl/) | Flutter roles with capability tokens |
-| Profile rules (kotlin + kotlin-simpl + spring + simpl-spring) | 6 + 4 + 8 + 6 | [`assets/rules/kotlin/`](../../rules/kotlin/), [`assets/rules/kotlin-simpl/`](../../rules/kotlin-simpl/), [`assets/rules/spring/`](../../rules/spring/), [`assets/rules/simpl-spring/`](../../rules/simpl-spring/) | Kotlin-Spring roles; `kotlin-simpl/` co-loads when `simpl-spring` capability active (`CAPABILITY_SIBLINGS` in `src/lib/rule-loader.ts`) |
+| Core rules (always load) | 6 | [`rules/core/`](../../../rules/core/) | all tiers |
+| Main rules | 3 | [`rules/main/`](../../../rules/main/) | Main only, injected by `sessionStart` |
+| Coordinator rules | 5 | [`rules/coordinator/`](../../../rules/coordinator/) | coordinators, injected by dispatcher |
+| Profile rules (flutter / simpl) | 8 + 13 | [`rules/flutter/`](../../../rules/flutter/), [`rules/simpl/`](../../../rules/simpl/) | Flutter roles with capability tokens |
+| Profile rules (kotlin + kotlin-simpl + spring + simpl-spring) | 6 + 4 + 8 + 6 | [`rules/kotlin/`](../../../rules/kotlin/), [`rules/kotlin-simpl/`](../../../rules/kotlin-simpl/), [`rules/spring/`](../../../rules/spring/), [`rules/simpl-spring/`](../../../rules/simpl-spring/) | Kotlin-Spring roles; `kotlin-simpl/` co-loads when `simpl-spring` capability active (`CAPABILITY_SIBLINGS` in `src/lib/rule-loader.ts`) |
 | Internals docs | 1+ | [`assets/docs/internals/`](../internals/) | `plugin-updater` role only |
 | Shared docs | this + `design-patterns/` + `kotlin-spring/` (counts in §4 knowledge-packs table) + profile docs | [`assets/docs/paradius/`](./) | all tiers (auto-synced to workspace) |
-| Skills | 12 | [`assets/skills/`](../../skills/) | Main chat |
-| Hooks | 8 | [`src/hooks/`](../../../src/hooks/) + [`hooks.json`](../../../hooks.json) | Cursor runtime |
+| Skills | 12 | [`skills/`](../../../skills/) | Main chat |
+| Hooks | 8 | [`src/hooks/`](../../../src/hooks/) + [`hooks/hooks-cursor.json`](../../../hooks/hooks-cursor.json) | Cursor runtime |
 | MCP tools | 3 | [`src/mcp-server/tools/`](../../../src/mcp-server/tools/) | Main + coordinators |
 | Roles | 19 | [`src/config/roles/data.ts`](../../../src/config/roles/data.ts) | dispatcher |
 | CLIs | `paradius` (`recover` / `metrics` / `analytics`), `paradius-attach`, `paradius-install`, `paradius-doctor` | [`src/cli/`](../../../src/cli/), [`src/bin/`](../../../src/bin/), [`scripts/`](../../../scripts/) | human + plugin-updater |
@@ -157,24 +157,24 @@ Source of truth: [`src/config/roles/data.ts`](../../../src/config/roles/data.ts)
 
 ## 6. Skills catalog (Main only)
 
-Source: [`assets/skills/*/SKILL.md`](../../skills/). Discovered by Cursor, invoked when user intent matches.
+Source: [`skills/*/SKILL.md`](../../../skills/). Discovered by Cursor, invoked when user intent matches.
 
 | Skill | Use when |
 |---|---|
-| [`using-plugin`](../../skills/using-plugin/SKILL.md) | Start of any session — establishes director behavior. |
-| [`orchestrator`](../../skills/orchestrator/SKILL.md) | Route incoming task: classify as inline / dispatch-planner / dispatch-executor / execute-plan. |
-| [`brainstorming`](../../skills/brainstorming/SKILL.md) | Before any creative work — gates understanding via `AskQuestion`. |
-| [`outlier-brainstorm`](../../skills/outlier-brainstorm/SKILL.md) | Divergent design brainstorming — uses the 22 design-pattern mini-guides (replaces the removed `outlier` **role**; invoke as a skill, not `paradius_dispatch`). |
-| [`writing-plans`](../../skills/writing-plans/SKILL.md) | Multi-step task with spec — decide inline plan vs dispatch `planner`. Enforces RED/GREEN pairing for implementation subtasks. |
-| [`test-driven-development`](../../skills/test-driven-development/SKILL.md) | Any implementation task — RED test first, GREEN implementation second. `HARD-GATE`; `FORBIDDEN-VOCABULARY`. Companion: `testing-anti-patterns.md`. |
-| [`executing-plans`](../../skills/executing-plans/SKILL.md) | Approved plan ready to execute — dispatches subtasks in order; `HARD-GATE` on out-of-order execution. |
-| [`systematic-debugging`](../../skills/systematic-debugging/SKILL.md) | Any bug / test failure / unexpected behavior before fixes. |
-| [`review-gates`](../../skills/review-gates/SKILL.md) | After execution — Gate A (spec compliance) + Gate B (code quality). Both must pass before `verification-before-completion`. `HARD-GATE`. |
-| [`verification-before-completion`](../../skills/verification-before-completion/SKILL.md) | Before claiming done / committing / PR — evidence before assertions. Downstream of `review-gates`. |
-| [`requesting-code-review`](../../skills/requesting-code-review/SKILL.md) | Major feature complete, before merge. |
-| [`receiving-code-review`](../../skills/receiving-code-review/SKILL.md) | Review feedback arrives — audit before applying. |
+| [`using-plugin`](../../../skills/using-plugin/SKILL.md) | Start of any session — establishes director behavior. |
+| [`orchestrator`](../../../skills/orchestrator/SKILL.md) | Route incoming task: classify as inline / dispatch-planner / dispatch-executor / execute-plan. |
+| [`brainstorming`](../../../skills/brainstorming/SKILL.md) | Before any creative work — gates understanding via `AskQuestion`. |
+| [`outlier-brainstorm`](../../../skills/outlier-brainstorm/SKILL.md) | Divergent design brainstorming — uses the 22 design-pattern mini-guides (replaces the removed `outlier` **role**; invoke as a skill, not `paradius_dispatch`). |
+| [`writing-plans`](../../../skills/writing-plans/SKILL.md) | Multi-step task with spec — decide inline plan vs dispatch `planner`. Enforces RED/GREEN pairing for implementation subtasks. |
+| [`test-driven-development`](../../../skills/test-driven-development/SKILL.md) | Any implementation task — RED test first, GREEN implementation second. `HARD-GATE`; `FORBIDDEN-VOCABULARY`. Companion: `testing-anti-patterns.md`. |
+| [`executing-plans`](../../../skills/executing-plans/SKILL.md) | Approved plan ready to execute — dispatches subtasks in order; `HARD-GATE` on out-of-order execution. |
+| [`systematic-debugging`](../../../skills/systematic-debugging/SKILL.md) | Any bug / test failure / unexpected behavior before fixes. |
+| [`review-gates`](../../../skills/review-gates/SKILL.md) | After execution — Gate A (spec compliance) + Gate B (code quality). Both must pass before `verification-before-completion`. `HARD-GATE`. |
+| [`verification-before-completion`](../../../skills/verification-before-completion/SKILL.md) | Before claiming done / committing / PR — evidence before assertions. Downstream of `review-gates`. |
+| [`requesting-code-review`](../../../skills/requesting-code-review/SKILL.md) | Major feature complete, before merge. |
+| [`receiving-code-review`](../../../skills/receiving-code-review/SKILL.md) | Review feedback arrives — audit before applying. |
 
-Planning + verification disciplines also live as **coordinator rules** ([`03-plan-before-dispatch.mdc`](../../rules/coordinator/03-plan-before-dispatch.mdc), [`04-verify-executor-output.mdc`](../../rules/coordinator/04-verify-executor-output.mdc)) so they enforce at the middle tier too.
+Planning + verification disciplines also live as **coordinator rules** ([`03-plan-before-dispatch.mdc`](../../../rules/coordinator/03-plan-before-dispatch.mdc), [`04-verify-executor-output.mdc`](../../../rules/coordinator/04-verify-executor-output.mdc)) so they enforce at the middle tier too.
 
 Execution loop (`orchestrator → writing-plans → test-driven-development → executing-plans → review-gates → verification-before-completion`) is covered by the runtime breadcrumb-order test [`tests/integration/execution-loop-runtime.test.mjs`](../../../tests/integration/execution-loop-runtime.test.mjs) (full path vs coordination-shortcut).
 
@@ -182,7 +182,7 @@ Execution loop (`orchestrator → writing-plans → test-driven-development → 
 
 ## 7. Hooks catalog
 
-Source: [`hooks.json`](../../../hooks.json) + [`src/hooks/`](../../../src/hooks/). Fail-closed policy per hook is listed in the hook table below; it is auto-generated from `hooks.json`. Some hooks (`afterMCPExecution`, `preCompact`, `preToolUse`, `sessionStart`) are fail-open by design — see plan A for the explicit trade-offs.
+Source: [`hooks/hooks-cursor.json`](../../../hooks/hooks-cursor.json) + [`src/hooks/`](../../../src/hooks/). Fail-closed policy per hook is listed in the hook table below; it is auto-generated from `hooks/hooks-cursor.json`. Some hooks (`afterMCPExecution`, `preCompact`, `preToolUse`, `sessionStart`) are fail-open by design — see plan A for the explicit trade-offs.
 
 <!-- paradius:gen section="hooks" -->
 | Event | Hook | Matcher | failClosed | Timeout |
@@ -198,7 +198,7 @@ Source: [`hooks.json`](../../../hooks.json) + [`src/hooks/`](../../../src/hooks/
 
 **failClosed coverage: 63%** — omitting: `after-mcp-dispatch`, `before-compact-warn`, `session-start`.
 
-_(Auto-generated from `hooks.json`. Any claim of "all failClosed" above must match this table or the build fails.)_
+_(Auto-generated from `hooks/hooks-cursor.json`. Any claim of "all failClosed" above must match this table or the build fails.)_
 <!-- /paradius:gen -->
 
 Shell policy table (see [`src/lib/shell-mutator-policy.ts`](../../../src/lib/shell-mutator-policy.ts) + [`src/lib/command-classifier.ts`](../../../src/lib/command-classifier.ts)):
@@ -482,12 +482,12 @@ Enforced by hooks; fail-closed; an agent cannot argue past these.
 
 Loaded as rule text into the LLM context; the model can ignore but shouldn't. No hook blocks these.
 
-- Tiny exploration before mutator dispatch ([`rules/main/01-dispatch-discipline.mdc`](../../rules/main/01-dispatch-discipline.mdc)).
-- Attachment protocol — describe + confirm + reference by path ([`rules/main/02-attachments.mdc`](../../rules/main/02-attachments.mdc)).
-- Coordinator decomposition & verification ([`rules/coordinator/03-plan-before-dispatch.mdc`](../../rules/coordinator/03-plan-before-dispatch.mdc), [`04-verify-executor-output.mdc`](../../rules/coordinator/04-verify-executor-output.mdc)).
-- Coordinator synthesis shape ([`rules/coordinator/00-synthesis.mdc`](../../rules/coordinator/00-synthesis.mdc)).
-- Breadcrumb discipline ([`rules/coordinator/02-breadcrumb.mdc`](../../rules/coordinator/02-breadcrumb.mdc)).
-- Token efficiency + architecture + naming ([`rules/core/`](../../rules/core/)).
+- Tiny exploration before mutator dispatch ([`rules/main/01-dispatch-discipline.mdc`](../../../rules/main/01-dispatch-discipline.mdc)).
+- Attachment protocol — describe + confirm + reference by path ([`rules/main/02-attachments.mdc`](../../../rules/main/02-attachments.mdc)).
+- Coordinator decomposition & verification ([`rules/coordinator/03-plan-before-dispatch.mdc`](../../../rules/coordinator/03-plan-before-dispatch.mdc), [`04-verify-executor-output.mdc`](../../../rules/coordinator/04-verify-executor-output.mdc)).
+- Coordinator synthesis shape ([`rules/coordinator/00-synthesis.mdc`](../../../rules/coordinator/00-synthesis.mdc)).
+- Breadcrumb discipline ([`rules/coordinator/02-breadcrumb.mdc`](../../../rules/coordinator/02-breadcrumb.mdc)).
+- Token efficiency + architecture + naming ([`rules/core/`](../../../rules/core/)).
 
 ---
 
@@ -590,7 +590,7 @@ Things an LLM agent on this plugin must not do, with rationale.
 | Kotlin+Spring knowledge base | [`assets/docs/paradius/kotlin-spring/_index.md`](./kotlin-spring/_index.md) |
 | Role registry | [`src/config/roles/data.ts`](../../../src/config/roles/data.ts) |
 | Model aliases | [`src/config/workspace/models.ts`](../../../src/config/workspace/models.ts) |
-| Hooks registration | [`hooks.json`](../../../hooks.json) |
+| Hooks registration | [`hooks/hooks-cursor.json`](../../../hooks/hooks-cursor.json) |
 | Hook implementations | [`src/hooks/`](../../../src/hooks/) |
 | MCP server + tools | [`src/mcp-server/`](../../../src/mcp-server/) |
 | Dispatcher | [`src/dispatcher/`](../../../src/dispatcher/) |

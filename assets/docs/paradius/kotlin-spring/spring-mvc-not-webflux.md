@@ -31,5 +31,5 @@ Before introducing WebClient or Reactor:
 
 ## Rule-author reference
 
-- `paradius-cursor-plugin/assets/rules/spring/05-spring-mvc-not-webflux.mdc`.
+- `paradius-cursor-plugin/rules/spring/05-spring-mvc-not-webflux.mdc`.
 ```

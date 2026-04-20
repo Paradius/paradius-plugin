@@ -46,7 +46,7 @@ Explicitly denied:
 
 If a release attempt hits a deny it means either (a) the role config lost its `release_scope` (audit `data.ts`), or (b) the command falls under a catastrophic form (rewrite it without `--force` etc.). Both cases are deliberate, not oversights — the owner must update this document before adjusting policy.
 
-Coordinator routing for which role to dispatch lives in `assets/rules/coordinator/01-delegate.mdc`.
+Coordinator routing for which role to dispatch lives in `rules/coordinator/01-delegate.mdc`.
 
 ## Version matrix (detectable anchors)
 

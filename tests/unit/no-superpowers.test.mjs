@@ -10,7 +10,7 @@ const ASSETS_DIR = resolve(PLUGIN_ROOT, "assets");
 
 /**
  * Ghost skills: names that appeared in the plugin's skill/agent bodies but
- * never had a corresponding SKILL.md under `assets/skills/` in Paradius.
+ * never had a corresponding SKILL.md under `skills/` in Paradius.
  * They are Superpowers-specific skills. They must not be referenced.
  */
 const FORBIDDEN_SKILL_REFERENCES = [

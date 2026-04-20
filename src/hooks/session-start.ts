@@ -97,7 +97,7 @@ async function main(): Promise<void> {
       /* non-fatal */
     }
 
-    const rulesAssetsDir = join(pluginRoot, "assets/rules");
+    const rulesAssetsDir = join(pluginRoot, "rules");
     let mainRulesBlock = "";
     try {
       const mainRules = await loadRules({

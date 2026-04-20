@@ -54,5 +54,5 @@
 
 ## Rule-author reference
 
-- `paradius-cursor-plugin/assets/rules/simpl-spring/04-simpl-spring-delivery-outbox.mdc`.
+- `paradius-cursor-plugin/rules/simpl-spring/04-simpl-spring-delivery-outbox.mdc`.
 ```

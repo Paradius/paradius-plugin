@@ -14,7 +14,7 @@ const MOCK_PRINT_EDIT = resolve(__dirname, "..", "fixtures", "mock-print-edit.mj
 
 async function setupSandbox() {
   const cwd = await mkdtemp(join(tmpdir(), "paradius-dispatch-"));
-  const assetsDir = join(cwd, "assets");
+  const assetsDir = cwd;
   await mkdir(join(assetsDir, "agents"), { recursive: true });
   await mkdir(join(assetsDir, "rules", "core"), { recursive: true });
   await writeFile(join(assetsDir, "agents", "implementer.md"), "Impl body", "utf8");

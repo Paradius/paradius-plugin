@@ -7,7 +7,7 @@ import { classify } from "../../dist/lib/command-classifier.mjs";
 import { decideShellMutatorPolicy } from "../../dist/lib/shell-mutator-policy.mjs";
 
 const pluginRoot = resolve(fileURLToPath(new URL("../../", import.meta.url)));
-const hooksJsonPath = resolve(pluginRoot, "hooks.json");
+const hooksJsonPath = resolve(pluginRoot, "hooks/hooks-cursor.json");
 
 /**
  * These tests document the non-overlap of before-shell-mutator-deny and
@@ -43,7 +43,7 @@ describe("shell hooks composition — agent-deny vs mutator-deny", () => {
     const entry = hooks.hooks.beforeShellExecution.find((h) =>
       String(h.command).includes("before-shell-agent-deny"),
     );
-    assert.ok(entry?.matcher, "hooks.json must define agent-deny matcher");
+    assert.ok(entry?.matcher, "hooks-cursor.json must define agent-deny matcher");
     const agentMatcher = new RegExp(entry.matcher);
     const gitCmds = ["git commit -m x", "git push origin main", "git reset --hard HEAD"];
     for (const cmd of gitCmds) {

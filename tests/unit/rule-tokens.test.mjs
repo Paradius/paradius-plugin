@@ -51,9 +51,9 @@ describe("RULE_TOKENS registry derivation", () => {
   });
 });
 
-describe("registry ↔ assets guard", () => {
+describe("registry ↔ rules guard", () => {
   const pluginRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
-  const rulesDir = join(pluginRoot, "assets", "rules");
+  const rulesDir = join(pluginRoot, "rules");
 
   const pathExists = async (p) => {
     try {
@@ -64,18 +64,18 @@ describe("registry ↔ assets guard", () => {
     }
   };
 
-  it("every capability name has a matching assets/rules/<name>/ folder", async () => {
+  it("every capability name has a matching rules/<name>/ folder", async () => {
     for (const name of Object.keys(CAPABILITIES)) {
       const folder = join(rulesDir, name);
       assert.equal(
         await pathExists(folder),
         true,
-        `missing folder for capability "${name}": expected ${folder}. Create assets/rules/${name}/ (add .gitkeep for now; Fase 5 fills content).`,
+        `missing folder for capability "${name}": expected ${folder}. Create rules/${name}/ (add .gitkeep for now; Fase 5 fills content).`,
       );
     }
   });
 
-  it("every profile name has a matching assets/rules/<name>/ folder", async () => {
+  it("every profile name has a matching rules/<name>/ folder", async () => {
     for (const profile of PROFILES) {
       const folder = join(rulesDir, profile);
       assert.equal(

@@ -19,7 +19,7 @@ export function renderHooks(snap) {
     "",
     `**failClosed coverage: ${snap.failClosedCoverage.percent}%**${omits ? ` — omitting: ${omits}.` : "."}`,
     "",
-    '_(Auto-generated from `hooks.json`. Any claim of "all failClosed" above must match this table or the build fails.)_',
+    '_(Auto-generated from `hooks/hooks-cursor.json`. Any claim of "all failClosed" above must match this table or the build fails.)_',
   ];
   return [...header, ...rows, ...tail].join("\n");
 }

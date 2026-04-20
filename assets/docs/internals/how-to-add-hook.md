@@ -10,9 +10,9 @@ Create `src/hooks/<name>.ts`:
 - Exit with code `0` on allow, non-zero on deny (policy hooks).
 - Keep logic deterministic; avoid network calls unless explicitly required.
 
-## 2. Register in `hooks.json`
+## 2. Register in `hooks/hooks-cursor.json`
 
-The plugin’s `hooks.json` (installed beside the MCP entry) must list the hook with the correct Cursor event name and script path. Mirror changes in the repo template used by `paradius-install`.
+The plugin’s `hooks/hooks-cursor.json` (installed beside the MCP entry) must list the hook with the correct Cursor event name and script path. Mirror changes in the repo template used by `paradius-install`.
 
 ## 3. Build
 
@@ -30,6 +30,6 @@ If the hook enforces new invariants, extend `scripts/paradius-doctor.mjs` (or sh
 
 - [ ] Source file under `src/hooks/`
 - [ ] Entry in `scripts/build.mjs` `hooks` list
-- [ ] `hooks.json` updated for consumers
+- [ ] `hooks/hooks-cursor.json` updated for consumers
 - [ ] Unit test with subprocess
 - [ ] `pnpm build` / `pnpm test` green

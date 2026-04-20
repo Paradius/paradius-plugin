@@ -1,6 +1,6 @@
 # How to add a rule (.mdc)
 
-Rules live under `assets/rules/` in tier-specific folders. The loader strips YAML frontmatter when concatenating for subagents.
+Rules live under `rules/` in tier-specific folders. The loader strips YAML frontmatter when concatenating for subagents.
 
 ## 1. Pick a tier folder
 

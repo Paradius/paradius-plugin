@@ -12,8 +12,8 @@ This document orients contributors who change the plugin source in `$PARADIUS_DE
 | Shared libs | `src/lib/` | Rule loading, breadcrumbs, atomic writes, **dev repo** helpers. |
 | Role orchestration | `src/roles/` | Coordinator lifecycles (e.g. `plugin-updater`). |
 | Config | `src/config/` | Roles table, workspace models, profiles, tokens. |
-| Rules (source) | `assets/rules/` | Tiered `.mdc` rules: `core/`, `main/`, `coordinator/`, profiles. |
-| Agent bodies | `assets/agents/` | Markdown bodies referenced by coordinator roles. |
+| Rules (source) | `rules/` | Tiered `.mdc` rules: `core/`, `main/`, `coordinator/`, profiles. |
+| Agent bodies | `agents/` | Markdown bodies referenced by coordinator roles. |
 | Scripts | `scripts/` | Build, install, doctor, dev entrypoints. |
 
 ## Data flow (high level)

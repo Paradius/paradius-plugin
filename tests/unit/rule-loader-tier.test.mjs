@@ -26,7 +26,7 @@ describe("loadRules tier matrix", () => {
     await writeMdc(join(assetsRulesDir, "coordinator"), "00", "---\n---\nCOORD");
     await writeMdc(join(assetsRulesDir, "flutter"), "00", "---\n---\nFLUTTER");
     await writeMdc(join(assetsRulesDir, "simpl"), "00", "---\n---\nSIMPL");
-    const internalsDir = join(root, "docs", "internals");
+    const internalsDir = join(root, "assets", "docs", "internals");
     await mkdir(internalsDir, { recursive: true });
     await writeFile(join(internalsDir, "rules-injection.md"), "# INTERNALS\n", "utf8");
   });
