@@ -1,6 +1,6 @@
 ---
 name: "executing-plans"
-description: "Use when a coordinator (or main chat, for inline plans) is about to dispatch executors to run an approved plan. Binds each plan subtask to the test-driven-development / review-gates chain and enforces evidence capture per task."
+description: "Use when running an approved plan via dispatches; binds TDD, evidence, and review gates."
 ---
 
 # Executing plans

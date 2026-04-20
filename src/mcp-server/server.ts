@@ -2,6 +2,8 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { installCleanupSignals } from "../dispatcher/spawn.js";
+import { PARADIUS_BYPASS_TOOL, handleParadiusBypass } from "./tools/paradius-bypass.js";
+import { PARADIUS_DASHBOARD_TOOL, handleParadiusDashboard } from "./tools/paradius-dashboard.js";
 import { PARADIUS_DISPATCH_TOOL, handleParadiusDispatch } from "./tools/paradius-dispatch.js";
 import {
   PARADIUS_RECOVER_SESSION_TOOL,
@@ -20,7 +22,13 @@ async function main(): Promise<void> {
   );
 
   server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: [PARADIUS_DISPATCH_TOOL, PARADIUS_RECOVER_SESSION_TOOL, PARADIUS_SESSION_COMPLETE_TOOL],
+    tools: [
+      PARADIUS_DISPATCH_TOOL,
+      PARADIUS_RECOVER_SESSION_TOOL,
+      PARADIUS_SESSION_COMPLETE_TOOL,
+      PARADIUS_DASHBOARD_TOOL,
+      PARADIUS_BYPASS_TOOL,
+    ],
   }));
 
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
@@ -44,6 +52,24 @@ async function main(): Promise<void> {
       return {
         content: [{ type: "text", text: JSON.stringify(out) }],
         isError: !out.ok,
+      };
+    }
+    if (name === PARADIUS_DASHBOARD_TOOL.name) {
+      const out = await handleParadiusDashboard(req.params.arguments);
+      const st = out.status;
+      const isErr = st === "invalid_input" || st === "start_failed";
+      return {
+        content: [{ type: "text", text: JSON.stringify(out) }],
+        isError: isErr,
+      };
+    }
+    if (name === PARADIUS_BYPASS_TOOL.name) {
+      const out = await handleParadiusBypass(req.params.arguments);
+      const st = out.status;
+      const isErr = st === "invalid_input" || st === "error";
+      return {
+        content: [{ type: "text", text: JSON.stringify(out) }],
+        isError: isErr,
       };
     }
     return {

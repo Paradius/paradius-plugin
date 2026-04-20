@@ -65,7 +65,7 @@ describe("plugin-repo", () => {
     assert.deepEqual(calls, [["-C", target, "pull", "--ff-only", "origin", "main"]]);
   });
 
-  it("ensureDevRepo returns existed when pull fails (e.g. dirty tree)", async () => {
+  it("ensureDevRepo returns existed-stale when pull fails (e.g. dirty tree)", async () => {
     const target = join(base, "dirty");
     await mkdir(target, { recursive: true });
     await mkdir(join(target, ".git"), { recursive: true });
@@ -79,7 +79,8 @@ describe("plugin-repo", () => {
         },
       },
     );
-    assert.equal(result.action, "existed");
+    assert.equal(result.action, "existed-stale");
+    assert.equal(result.stderr, "pull failed");
   });
 
   it("ensureDevRepo throws when path exists but is not a git repo", async () => {

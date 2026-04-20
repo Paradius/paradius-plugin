@@ -19,7 +19,7 @@ describe("logParadius", () => {
 
   it("appends valid NDJSON lines in order", async () => {
     for (let i = 0; i < 100; i++) {
-      logParadius(dir, { event: "test.append", i });
+      await logParadius(dir, { event: "test.append", i });
     }
     const p = join(dir, ".cursor-session", "logs", "paradius.ndjson");
     const raw = await readFile(p, "utf8");

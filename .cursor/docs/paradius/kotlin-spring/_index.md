@@ -24,7 +24,7 @@
 ## Usage by roles
 
 - `kotlin-spring-app-builder`: whole pool.
-- `kotlin-spring-code-reviewer`: whole pool (parity with builder — reviewer cites what builder is graded against).
+- `code-reviewer` (Kotlin/Spring workspace): whole pool via resolver (parity with builder — reviewer cites what builder is graded against).
 - `kotlin-spring-test-writer`: `testing-conventions.md` + `OVERVIEW.md`.
 - `kotlin-spring-release-manager`: `release-and-versioning.md` + `OVERVIEW.md`.
 

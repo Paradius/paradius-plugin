@@ -82,6 +82,13 @@ describe("runDispatch", () => {
     assert.equal(out.error.code, "INVALID_ROLE");
   });
 
+  it("missing required task yields INVALID_ARGUMENT", async () => {
+    const { cwd, assetsDir } = sandbox;
+    const out = await runDispatch({ role: "implementer" }, { cwd, assetsDir });
+    assert.equal(out.ok, false);
+    assert.equal(out.error.code, "INVALID_ARGUMENT");
+  });
+
   it("timeout", async () => {
     const { cwd, assetsDir } = sandbox;
     const out = await runDispatch(

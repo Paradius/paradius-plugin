@@ -34,18 +34,18 @@ alwaysApply: true
 
 ## Recovery
 
-Si al sessionStart viste "Sesiones incompletas detectadas":
-- Preguntá al cliente si quiere retomar alguna.
-- Si sí, invocá `paradius_recover_session({ session_id: <id> })`.
-- Recibirás un summary markdown con árbol, decisiones, breadcrumbs.
-- Podés continuar el trabajo desde ahí.
+If at `sessionStart` you see **Incomplete sessions detected**:
+- Ask the client whether to resume any of them.
+- If yes, invoke `paradius_recover_session({ session_id: <id> })`.
+- You receive a markdown summary with tree, decisions, and breadcrumbs.
+- You can continue the work from there.
 
-Si el cliente pide "retomá sesión abc-123" sin que aparezca en sessionStart:
-- Invocá `paradius_recover_session({ session_id: "abc-123" })` igual.
-- Si no existe, el tool reportará error. Avisá al cliente.
+If the client asks to resume session `abc-123` without it appearing in `sessionStart`:
+- Invoke `paradius_recover_session({ session_id: "abc-123" })` anyway.
+- If it does not exist, the tool reports an error — inform the client.
 
 ## Closing a completed session
 
-Cuando review-gates Gate A y Gate B pasan ambas exitosamente, invocá `paradius_session_complete` con `outcome: "gates-passed"`. Esto escribe el marker `.session.done` y evita que la sesión aparezca como "incompleta" en chats futuros.
+When review-gates Gate A and Gate B both pass, invoke `paradius_session_complete` with `outcome: "gates-passed"`. This writes the `.session.done` marker so the session is not listed as incomplete in future chats.
 
-Si las gates fallan o el user aborta el trabajo, NO llames a `paradius_session_complete` — queremos que la sesión siga siendo recuperable.
+If the gates fail or the user aborts, do **not** call `paradius_session_complete` — the session should stay recoverable.

@@ -16,8 +16,8 @@ const CATALOG_DIR = resolve(__dirname, "../../assets/docs/paradius/design-patter
 const INDEX_PATH = resolve(CATALOG_DIR, "_index.md");
 
 describe("roles table", () => {
-  it("contains the 23 expected roles (19 base + 4 kotlin-spring executors)", () => {
-    assert.equal(ROLE_NAMES.length, 23, `expected 23 roles, got ${ROLE_NAMES.length}`);
+  it("contains the expected role count after plan K collapse", () => {
+    assert.equal(ROLE_NAMES.length, 19, `expected 19 roles, got ${ROLE_NAMES.length}`);
     assert.ok(
       !ROLE_NAMES.includes("generalPurpose"),
       "generalPurpose was removed to force explicit role selection in v2",
@@ -100,12 +100,11 @@ describe("roles table", () => {
 describe("kotlin-spring executor roles", () => {
   const EXPECTED = [
     "kotlin-spring-app-builder",
-    "kotlin-spring-code-reviewer",
     "kotlin-spring-test-writer",
     "kotlin-spring-release-manager",
   ];
 
-  it("all 4 roles exist", () => {
+  it("all 3 dedicated kotlin-spring executor roles exist", () => {
     for (const r of EXPECTED) {
       assert.ok(ROLES_TABLE[r], `missing role ${r}`);
     }
@@ -122,21 +121,16 @@ describe("kotlin-spring executor roles", () => {
     assert.equal(cfg.model, "SONNET");
     assert.equal(cfg.sandbox, "disabled");
     assert.equal(cfg.default_intent, "modify");
-    assert.equal(cfg.max_dispatches_per_session, 20);
+    assert.equal(cfg.max_dispatches_per_session, undefined);
     assert.deepEqual(cfg.rules, ["core", "kotlin", "spring", "simpl-spring?"]);
     assert.ok(cfg.mcps.includes("context7"));
     assert.ok(!cfg.mcps.includes("dart"), "dart mcp must not appear on kotlin-spring roles");
     assert.equal(cfg.knowledge_docs, "assets/docs/paradius/kotlin-spring/*.md");
   });
 
-  it("code-reviewer is COMPOSER + read-only + sandbox enabled", () => {
-    const cfg = ROLES_TABLE["kotlin-spring-code-reviewer"];
-    assert.equal(cfg.model, "COMPOSER");
-    assert.equal(cfg.permission_policy, "strict-read-only");
-    assert.equal(cfg.sandbox, "enabled");
-    assert.equal(cfg.default_intent, "read");
-    assert.deepEqual(cfg.mcps, []);
-    assert.deepEqual(cfg.rules, ["core", "kotlin", "spring", "simpl-spring?"]);
+  it("merged code-reviewer for kotlin-spring workspace is covered by resolver (see roles-resolver tests)", () => {
+    assert.ok(ROLES_TABLE["code-reviewer"]);
+    assert.equal(ROLES_TABLE["code-reviewer"].model, "COMPOSER");
   });
 
   it("test-writer allows spring? optional for pure kotlin libs", () => {
@@ -165,24 +159,9 @@ describe("kotlin-spring executor roles", () => {
   });
 });
 
-describe("outlier role", () => {
-  it("outlier exists with correct tier + model", () => {
-    const cfg = ROLES_TABLE.outlier;
-    assert.ok(cfg, "outlier role missing from ROLES_TABLE");
-    assert.equal(cfg.tier, "executor");
-    assert.equal(cfg.model, "SONNET");
-  });
-
-  it("outlier has context7 in mcps", () => {
-    assert.ok(ROLES_TABLE.outlier.mcps.includes("context7"));
-  });
-
-  it("outlier has strict-read-only permission policy", () => {
-    assert.equal(ROLES_TABLE.outlier.permission_policy, "strict-read-only");
-  });
-
-  it("outlier knowledge_docs points to design-patterns catalog", () => {
-    assert.equal(ROLES_TABLE.outlier.knowledge_docs, "assets/docs/paradius/design-patterns/*.md");
+describe("outlier role removal (plan K)", () => {
+  it("outlier is no longer a dispatchable role", () => {
+    assert.equal(ROLES_TABLE.outlier, undefined);
   });
 });
 

@@ -9,7 +9,7 @@ You are running under the Paradius plugin v2, dispatched with a specific role an
 
 ## Prompt markers (in order)
 
-- `[ACTIVE_PROFILE=<name>]` — workspace profile (`base`, `flutter`, or `simpl`). Sets which rule bundles are active.
+- `[PARADIUS_ACTIVE_PROFILE=<name>]` — workspace profile (`core` or `simpl`). Sets which rule bundles are active.
 - `[PARADIUS_RULES_START]` ... `[PARADIUS_RULES_END]` — project rules. Rules override role defaults on conflict.
 - `[ROLE=<name>]` — your role. Read the body for responsibilities and output format.
 - `[CONTEXT_FILES]` (optional) — dispatcher-pinned files. Read these first.

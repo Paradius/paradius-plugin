@@ -61,13 +61,48 @@ describe("paradius_session_complete tool", () => {
     assert.equal(result.marker_path, expected);
   });
 
-  it("marker JSON contains the outcome passed in", async () => {
+  it("marker JSON contains the outcome passed in when gate evidence exists", async () => {
+    const sid = "sid-4";
+    const { mkdir, writeFile } = await import("node:fs/promises");
+    const { join } = await import("node:path");
+    await mkdir(join(root, ".cursor-session", sid, "breadcrumbs"), { recursive: true });
+    await mkdir(join(root, ".cursor-session", "budget"), { recursive: true });
+    const { writeBudget } = await import("../../dist/config/budget.mjs");
+    await writeBudget(root, sid, {
+      session_id: sid,
+      dispatches: [
+        {
+          id: "d1",
+          role: "implementer",
+          tier: "executor",
+          tokens_in: 0,
+          tokens_out: 0,
+          started_at: new Date().toISOString(),
+          ended_at: new Date().toISOString(),
+          status: "ok",
+        },
+      ],
+    });
+    await writeFile(
+      join(root, ".cursor-session", sid, "breadcrumbs", "001_code-reviewer.md"),
+      "---\nrole: code-reviewer\n---\n",
+    );
+    await writeFile(
+      join(root, ".cursor-session", sid, "breadcrumbs", "002_verifier.md"),
+      "---\nrole: verifier\n---\n",
+    );
+    const noop = process.platform === "win32" ? "cmd /c exit 0" : "sh -c 'exit 0'";
+    await writeFile(
+      join(root, ".paradius-precompletion.json"),
+      JSON.stringify({ command: noop, timeout_ms: 5000, required: true }),
+    );
     const result = await handleParadiusSessionComplete(
-      { session_id: "sid-4", outcome: "gates-passed" },
+      { session_id: sid, outcome: "gates-passed" },
       root,
     );
     assert.equal(result.ok, true);
     const body = JSON.parse(await readFile(result.marker_path, "utf8"));
     assert.equal(body.outcome, "gates-passed");
+    assert.equal(body.version, 1);
   });
 });

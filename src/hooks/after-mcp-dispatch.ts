@@ -1,10 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { type BudgetState, BudgetStateSchema, getBudgetPath } from "../config/budget.js";
-import { InvalidRoleError, resolveRole } from "../config/roles/index.js";
+import { InvalidRoleError, resolveDispatchRoleConfigForCwd } from "../config/roles/index.js";
 import type { DispatchOutput } from "../dispatcher/types.js";
 import { emit, emitError, readStdinJson } from "../lib/hook-io.js";
 import { appendLog } from "../lib/logger.js";
 import { estimateTokens } from "../lib/token-estimate.js";
+import { McpDispatchStdinSchema } from "./hook-schemas.js";
 
 const HOOK = "after-mcp-dispatch";
 
@@ -12,12 +13,6 @@ const RESULT_TOKEN_BUDGET = {
   coordinator: 2000,
   executor: 2000,
 } as const;
-
-interface Envelope {
-  tool_name?: string;
-  tool_input?: { role?: string; task?: string };
-  tool_output?: string;
-}
 
 function tokenTotal(bud: BudgetState | null): number {
   if (!bud) return 0;
@@ -62,7 +57,8 @@ function applyResultTokenCap(
 
 async function main(): Promise<void> {
   try {
-    const input = await readStdinJson<Envelope>();
+    const raw = await readStdinJson<unknown>();
+    const input = McpDispatchStdinSchema.parse(raw);
     if (!input.tool_output) {
       emit({});
       return;
@@ -79,7 +75,7 @@ async function main(): Promise<void> {
 
     let tier: keyof typeof RESULT_TOKEN_BUDGET = "executor";
     try {
-      tier = resolveRole(role).tier;
+      tier = (await resolveDispatchRoleConfigForCwd(role, cwd, process.env)).tier;
     } catch (err) {
       if (!(err instanceof InvalidRoleError)) throw err;
     }

@@ -1,26 +1,32 @@
 import { Budget, getBudgetPath } from "../config/budget.js";
-import { InvalidRoleError, resolveRole } from "../config/roles/index.js";
+import { InvalidRoleError, resolveDispatchRoleConfigForCwd } from "../config/roles/index.js";
 import type { RoleConfig } from "../config/roles/schema.js";
 import { resolveModelId } from "../config/workspace/models.js";
 import { isConfirmedWithinTtl } from "../lib/askq-gate.js";
+import { isBypassed } from "../lib/bypass-state.js";
 import { emit, emitError, readStdinJson } from "../lib/hook-io.js";
 import { classifyIntent } from "../lib/intent-classify.js";
 import { appendLog } from "../lib/logger.js";
 import { nestedOpusDenyForModelId } from "../lib/nested-opus-guard.js";
+import { resolveSessionId } from "../lib/session-state.js";
+import { McpDispatchStdinSchema } from "./hook-schemas.js";
 
 const HOOK = "before-mcp-dispatch";
 const ASKQ_TTL_MS = 60_000;
 
-interface Envelope {
-  tool_name?: string;
-  tool_input?: { role?: string; task?: string };
-}
-
 async function main(): Promise<void> {
   try {
-    const input = await readStdinJson<Envelope>();
+    const raw = await readStdinJson<unknown>();
     const cwd = process.env.PARADIUS_CWD ?? process.cwd();
-    const { role, task } = input.tool_input ?? {};
+    const sessionId = resolveSessionId(process.env);
+    if (await isBypassed(cwd, sessionId)) {
+      await appendLog(HOOK, cwd, { bypass: true, session_id: sessionId });
+      emit({ permission: "allow" });
+      return;
+    }
+    const input = McpDispatchStdinSchema.parse(raw);
+    const toolInput = input.tool_input as { role?: string; task?: string } | undefined;
+    const { role, task } = toolInput ?? {};
 
     if (!role || !task) {
       emit({
@@ -32,13 +38,13 @@ async function main(): Promise<void> {
 
     let resolved: RoleConfig;
     try {
-      resolved = resolveRole(role);
+      resolved = await resolveDispatchRoleConfigForCwd(role, cwd, process.env);
     } catch (err) {
       if (err instanceof InvalidRoleError) {
         emit({
           permission: "deny",
-          user_message: `Paradius: unknown role '${role}'.`,
-          agent_message: `Role '${role}' is not defined. Use one of the documented roles.`,
+          user_message: `Paradius: unknown or removed role '${role}'.`,
+          agent_message: err.message,
         });
         return;
       }
@@ -59,7 +65,6 @@ async function main(): Promise<void> {
       return;
     }
 
-    const sessionId = process.env.PARADIUS_SESSION_ID ?? "unknown";
     const budgetPath = getBudgetPath(cwd, sessionId);
     const budget = new Budget(budgetPath, {
       sessionId,

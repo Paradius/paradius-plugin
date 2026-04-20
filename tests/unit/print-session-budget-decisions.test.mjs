@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -48,15 +48,9 @@ describe("runPrintSessionFlow — budget updateSubtaskStatus decisions", () => {
     await rm(cwd, { recursive: true, force: true });
   });
 
-  it("passes parsed decisions to updateSubtaskStatus", async () => {
+  it("persists parsed decisions on the active subtask", async () => {
     const role = resolveRole("implementer");
     const enforcement = resolveEnforcement(role);
-    const calls = [];
-    const orig = budget.updateSubtaskStatus.bind(budget);
-    budget.updateSubtaskStatus = async (...args) => {
-      calls.push(args);
-      return orig(...args);
-    };
     await runPrintSessionFlow({
       client: clientFor(MOCK_DECISIONS)({ cwd, logger, env: process.env }),
       logger,
@@ -77,22 +71,15 @@ describe("runPrintSessionFlow — budget updateSubtaskStatus decisions", () => {
       subtaskId: "1.2",
       writeBreadcrumbFn: async () => "/tmp/fake-bc.md",
     });
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0][0], "1.2");
-    assert.equal(calls[0][1], "done");
-    assert.equal(calls[0][2], "/tmp/fake-bc.md");
-    assert.deepEqual(calls[0][3], ["Use zod discriminated union", "No retries for MVP"]);
+    const raw = JSON.parse(await readFile(getBudgetPath(cwd, sessionId), "utf8"));
+    const sub = raw.active_plan.subtasks.find((s) => s.id === "1.2");
+    assert.equal(sub.status, "done");
+    assert.deepEqual(sub.decisions, ["Use zod discriminated union", "No retries for MVP"]);
   });
 
   it("passes undefined decisions when output has no decisions block", async () => {
     const role = resolveRole("implementer");
     const enforcement = resolveEnforcement(role);
-    const calls = [];
-    const orig = budget.updateSubtaskStatus.bind(budget);
-    budget.updateSubtaskStatus = async (...args) => {
-      calls.push(args);
-      return orig(...args);
-    };
     await runPrintSessionFlow({
       client: clientFor(MOCK_PLAIN)({ cwd, logger, env: process.env }),
       logger,
@@ -113,18 +100,46 @@ describe("runPrintSessionFlow — budget updateSubtaskStatus decisions", () => {
       subtaskId: "1.2",
       writeBreadcrumbFn: async () => "/tmp/fake-bc.md",
     });
-    assert.equal(calls[0][3], undefined);
+    const raw = JSON.parse(await readFile(getBudgetPath(cwd, sessionId), "utf8"));
+    const sub = raw.active_plan.subtasks.find((s) => s.id === "1.2");
+    assert.equal(sub.decisions.length, 0);
   });
 
-  it("does not call updateSubtaskStatus without subtaskId", async () => {
+  it("persists the concrete model id on the dispatch row (composer role)", async () => {
+    const role = resolveRole("explore");
+    const enforcement = resolveEnforcement(role);
+    await runPrintSessionFlow({
+      client: clientFor(MOCK_PLAIN)({ cwd, logger, env: process.env }),
+      logger,
+      ownedLogger: false,
+      budget,
+      roleName: "explore",
+      role,
+      enforcement,
+      promptText: "task",
+      sDir,
+      startedAt: Date.now(),
+      startedAtIso: new Date().toISOString(),
+      dispatchId: randomUUID(),
+      timeoutMs: 60_000,
+      taskAbbrev: "abbrev",
+      cwd,
+      sessionId,
+      writeBreadcrumbFn: async () => "/tmp/fake-bc.md",
+    });
+    const raw = JSON.parse(await readFile(getBudgetPath(cwd, sessionId), "utf8"));
+    const row = raw.dispatches.find((d) => d.role === "explore");
+    assert.ok(row, "expected a dispatch row for explore");
+    assert.equal(typeof row.model, "string");
+    assert.ok(
+      row.model.toLowerCase().includes("composer"),
+      `expected model id to include 'composer', got ${row.model}`,
+    );
+  });
+
+  it("does not update a subtask row without subtaskId", async () => {
     const role = resolveRole("implementer");
     const enforcement = resolveEnforcement(role);
-    const calls = [];
-    const orig = budget.updateSubtaskStatus.bind(budget);
-    budget.updateSubtaskStatus = async (...args) => {
-      calls.push(args);
-      return orig(...args);
-    };
     await runPrintSessionFlow({
       client: clientFor(MOCK_DECISIONS)({ cwd, logger, env: process.env }),
       logger,
@@ -144,6 +159,8 @@ describe("runPrintSessionFlow — budget updateSubtaskStatus decisions", () => {
       sessionId,
       writeBreadcrumbFn: async () => "/tmp/fake-bc.md",
     });
-    assert.equal(calls.length, 0);
+    const raw = JSON.parse(await readFile(getBudgetPath(cwd, sessionId), "utf8"));
+    const sub = raw.active_plan.subtasks.find((s) => s.id === "1.2");
+    assert.equal(sub.status, "pending");
   });
 });

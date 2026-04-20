@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import { chmod } from "node:fs/promises";
 import { readdir } from "node:fs/promises";
 import path, { join } from "node:path";
@@ -15,13 +15,15 @@ const base = {
 
 const hooks = [
   "session-start",
-  "pre-tool-task-deny",
+  "install-status-render",
+  "before-tool-task-deny",
   "before-mcp-dispatch",
   "after-mcp-dispatch",
   "before-shell-mutator-deny",
   "before-shell-agent-deny",
   "before-read-file-secrets",
-  "pre-compact-warn",
+  "before-compact-warn",
+  "hook-schemas",
 ];
 
 /**
@@ -64,6 +66,24 @@ function rebuildNotifyPlugin(opts = {}) {
       });
     },
   };
+}
+
+function cleanStaleHookArtifacts() {
+  const hookDir = join(process.cwd(), "dist/hooks");
+  const keep = new Set();
+  for (const h of hooks) {
+    keep.add(`${h}.mjs`);
+    keep.add(`${h}.mjs.map`);
+  }
+  try {
+    for (const f of readdirSync(hookDir)) {
+      if (!keep.has(f)) {
+        unlinkSync(join(hookDir, f));
+      }
+    }
+  } catch {
+    /* dist/hooks may be missing in partial runs */
+  }
 }
 
 function ensureOutDirs() {
@@ -120,6 +140,18 @@ export async function buildAll(options = {}) {
       {
         ...base,
         plugins,
+        entryPoints: ["src/dashboard/auth.ts"],
+        outfile: "dist/dashboard/auth.mjs",
+      },
+      {
+        ...base,
+        plugins,
+        entryPoints: ["src/dashboard/query-window.ts"],
+        outfile: "dist/dashboard/query-window.mjs",
+      },
+      {
+        ...base,
+        plugins,
         banner: { js: "#!/usr/bin/env node\n" },
         entryPoints: ["src/bin/sync-docs.ts"],
         outfile: "dist/bin/sync-docs.mjs",
@@ -144,6 +176,8 @@ export async function buildAll(options = {}) {
           "src/mcp-server/tools/paradius-dispatch.ts",
           "src/mcp-server/tools/paradius-recover.ts",
           "src/mcp-server/tools/paradius-session-complete.ts",
+          "src/mcp-server/tools/paradius-dashboard.ts",
+          "src/mcp-server/tools/paradius-bypass.ts",
         ],
         outbase: "src/mcp-server",
         outdir: "dist/mcp-server",
@@ -164,6 +198,7 @@ export async function buildAll(options = {}) {
           "src/config/roles/index.ts",
           "src/config/roles/schema.ts",
           "src/config/roles/data.ts",
+          "src/config/roles/resolver.ts",
         ],
         outbase: "src/config",
         outdir: "dist/config",
@@ -186,25 +221,44 @@ export async function buildAll(options = {}) {
         ...base,
         plugins,
         entryPoints: [
+          "src/lib/which.ts",
           "src/lib/logger.ts",
           "src/lib/rule-loader.ts",
           "src/lib/breadcrumb.ts",
           "src/lib/session-state.ts",
+          "src/lib/bypass-state.ts",
           "src/lib/atomic-write.ts",
           "src/lib/file-lock.ts",
+          "src/lib/file-lock-payload.ts",
+          "src/lib/fsync-helper.ts",
+          "src/lib/ndjson-truncate.ts",
+          "src/lib/disk-sweep.ts",
           "src/lib/command-classifier.ts",
+          "src/lib/catastrophic-non-git.ts",
+          "src/lib/git-path-extract.ts",
+          "src/lib/secrets-match.ts",
           "src/lib/shell-mutator-policy.ts",
           "src/lib/docs-sync.ts",
+          "src/lib/hook-envelope.ts",
           "src/lib/hook-io.ts",
           "src/lib/intent-classify.ts",
           "src/lib/askq-gate.ts",
           "src/lib/token-estimate.ts",
           "src/lib/nested-opus-guard.ts",
           "src/lib/plugin-repo.ts",
+          "src/lib/install-state.ts",
           "src/lib/attachment-store.ts",
           "src/lib/session-reconstruction.ts",
           "src/lib/session-complete.ts",
+          "src/lib/session-id.ts",
+          "src/lib/session-marker.ts",
+          "src/lib/gate-evidence.ts",
+          "src/lib/dispatch-terminal.ts",
+          "src/lib/session-start-render.ts",
           "src/lib/metrics-queries.ts",
+          "src/lib/cost-calc.ts",
+          "src/lib/cost-config.ts",
+          "src/lib/pre-completion-config.ts",
           "src/roles/plugin-updater/index.ts",
         ],
         outbase: "src",
@@ -225,6 +279,7 @@ export async function buildAll(options = {}) {
           "src/dispatcher/types.ts",
           "src/dispatcher/print-types.ts",
           "src/dispatcher/spawn.ts",
+          "src/dispatcher/resolve-binary.ts",
           "src/dispatcher/print-client.ts",
           "src/dispatcher/record.ts",
           "src/dispatcher/replay.ts",
@@ -246,6 +301,7 @@ export async function buildAll(options = {}) {
     for (const opts of allBuildOptions()) {
       await esbuild.build(opts);
     }
+    cleanStaleHookArtifacts();
     copyFileSync(
       join(process.cwd(), "src/dashboard/index.html"),
       join(process.cwd(), "dist/dashboard/index.html"),

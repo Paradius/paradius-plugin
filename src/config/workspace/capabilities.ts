@@ -58,7 +58,8 @@ async function hasAnyModuleMatching(cwd: string, regex: RegExp): Promise<boolean
 
 const SIMPL_MARKER_REGEX = /group\s*=\s*"com\.simplautomation"|com\.simplautomation:simpl-/;
 
-async function hasSimplMarker(cwd: string): Promise<boolean> {
+/** Exported for {@link ./profiles.ts} org-scope auto-detection (Simpl Gradle coordinates). */
+export async function hasSimplMarker(cwd: string): Promise<boolean> {
   if (!(await hasGradleAggregator(cwd))) return false;
   return hasAnyModuleMatching(cwd, SIMPL_MARKER_REGEX);
 }

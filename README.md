@@ -1,5 +1,7 @@
 # Paradius Cursor Plugin v2 (alpha)
 
+New user? Start at [QUICKSTART.md](./QUICKSTART.md).
+
 Paradius plugin v2 alpha. See `docs/plugin-refactor-v2/` for status and phased rollout.
 
 ## Docs sync

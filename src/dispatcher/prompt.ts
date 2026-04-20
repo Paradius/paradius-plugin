@@ -13,7 +13,7 @@ export function buildPrompt(input: BuildPromptInput): string {
   const contextSection = input.contextFiles.length
     ? `\n[CONTEXT_FILES]\n${input.contextFiles.map((p) => `@${p}`).join("\n")}\n`
     : "";
-  return `[ACTIVE_PROFILE=${input.profile}]
+  return `[PARADIUS_ACTIVE_PROFILE=${input.profile}]
 [PARADIUS_RULES_START]
 ${input.rules}
 [PARADIUS_RULES_END]

@@ -34,15 +34,15 @@ describe("Budget", () => {
     assert.equal(check.reason, "SESSION_CAP");
   });
 
-  it("respects per-role cap (implementer=20) when global cap is bumped", async () => {
+  it("respects per-role cap (planner=10) when global cap is bumped", async () => {
     const budget = new Budget(stateFile, {
       sessionId: "test-session",
       caps: { max_dispatches_session: 100 },
     });
-    for (let i = 0; i < 20; i += 1) {
-      await budget.increment("implementer", { input: 0, output: 0, cacheRead: 0 });
+    for (let i = 0; i < 10; i += 1) {
+      await budget.increment("planner", { input: 0, output: 0, cacheRead: 0 });
     }
-    const check = await budget.check("implementer");
+    const check = await budget.check("planner");
     assert.equal(check.ok, false);
     assert.equal(check.reason, "ROLE_CAP");
 

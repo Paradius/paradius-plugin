@@ -1,16 +1,16 @@
+import { getBudgetPath } from "../config/budget.js";
 import type { Budget } from "../config/budget.js";
 import type { RoleConfig } from "../config/roles/schema.js";
 import { resolveModelId } from "../config/workspace/models.js";
 import { type BreadcrumbInput, writeBreadcrumb } from "../lib/breadcrumb.js";
+import { applyDispatchTerminal } from "../lib/dispatch-terminal.js";
 import { type Logger, logParadius } from "../lib/logger.js";
 import { failureOutput } from "./dispatch-output.js";
 import { createStreamAccumulator } from "./events.js";
-import {
-  tryParseDecisionsFromAssistantText,
-  tryParsePlanFromAssistantText,
-} from "./extract-plan.js";
+import { logDecisionsParseFailed } from "./extract-plan-telemetry.js";
+import { parseDecisionsFromAssistantText, tryParsePlanFromAssistantText } from "./extract-plan.js";
 import type { Enforcement } from "./permissions.js";
-import type { PrintClient } from "./print-client.js";
+import { type PrintClient, PrintRemoteError } from "./print-client.js";
 import type { PrintStreamEvent } from "./print-types.js";
 import type { DispatchOutput } from "./types.js";
 
@@ -61,72 +61,6 @@ export interface RunPrintSessionFlowOpts {
   writeBreadcrumbFn?: (opts: BreadcrumbInput) => Promise<string>;
 }
 
-async function applyBudgetAfterDispatch(
-  budget: Budget,
-  args: {
-    roleName: string;
-    dispatchId: string;
-    subtaskId?: string;
-    outputOk: boolean;
-    plan?: ReturnType<typeof tryParsePlanFromAssistantText>;
-    decisions?: string[];
-    breadcrumbPath?: string;
-  },
-): Promise<void> {
-  if (args.outputOk && args.plan && args.roleName === "planner") {
-    await budget.setActivePlan({
-      path: args.plan.path,
-      planner_dispatch_id: args.dispatchId,
-      subtasks: args.plan.subtasks.map((s) => ({
-        id: s.id,
-        title: s.title,
-        status: "pending",
-        decisions: [],
-      })),
-    });
-  }
-  if (args.subtaskId) {
-    const statusForSubtask = args.outputOk ? "done" : "failed";
-    try {
-      await budget.updateSubtaskStatus(
-        args.subtaskId,
-        statusForSubtask,
-        args.breadcrumbPath?.trim() ? args.breadcrumbPath : undefined,
-        args.decisions && args.decisions.length > 0 ? args.decisions : undefined,
-      );
-    } catch (err) {
-      process.stderr.write(
-        `paradius: updateSubtaskStatus failed: ${err instanceof Error ? err.message : String(err)}\n`,
-      );
-    }
-  }
-}
-
-async function recordDispatchTerminal(
-  budget: Budget,
-  args: {
-    dispatchId: string;
-    parentDispatchId?: string;
-    roleName: string;
-    tier: RoleConfig["tier"];
-    startedAtIso: string;
-    usage: { input: number; output: number; cacheRead: number };
-    status: "ok" | "fail";
-  },
-): Promise<void> {
-  await budget.appendDispatchRecord({
-    id: args.dispatchId,
-    parent_id: args.parentDispatchId,
-    role: args.roleName,
-    tier: args.tier,
-    tokens_in: args.usage.input,
-    tokens_out: args.usage.output,
-    started_at: args.startedAtIso,
-    ended_at: new Date().toISOString(),
-    status: args.status,
-  });
-}
-
 export async function runPrintSessionFlow(opts: RunPrintSessionFlowOpts): Promise<DispatchOutput> {
   const {
     client,
@@ -149,8 +83,11 @@ export async function runPrintSessionFlow(opts: RunPrintSessionFlowOpts): Promis
     subtaskId,
     writeBreadcrumbFn,
   } = opts;
+  const budgetPath = getBudgetPath(cwd, sessionId);
+  const modelId = resolveModelId(role.model);
   const timeout = deferredTimeout(timeoutMs);
   const cancelGate = deferredCancel();
+  let reservationSettled = false;
   try {
     const { accumulator, handleEvent } = createStreamAccumulator({
       readonly: enforcement.readonly,
@@ -167,13 +104,14 @@ export async function runPrintSessionFlow(opts: RunPrintSessionFlowOpts): Promis
     const runPromise = client
       .run({
         prompt: promptText,
-        model: resolveModelId(role.model),
+        model: modelId,
         mode: enforcement.modeId === "agent" ? undefined : enforcement.modeId,
       })
       .then(() => ({ kind: "ok" as const }))
       .catch((err: unknown) => ({
         kind: "error" as const,
         message: err instanceof Error ? err.message : String(err),
+        cause: err,
       }));
     const raced = await Promise.race([
       runPromise,
@@ -185,7 +123,7 @@ export async function runPrintSessionFlow(opts: RunPrintSessionFlowOpts): Promis
     client.off("event", onEvt);
     if (raced.kind === "timeout") {
       client.kill();
-      logParadius(cwd, {
+      await logParadius(cwd, {
         event: "mcp.dispatch.end",
         sessionId,
         dispatchId,
@@ -197,26 +135,34 @@ export async function runPrintSessionFlow(opts: RunPrintSessionFlowOpts): Promis
         durationMs: Date.now() - startedAt,
         status: "fail",
       });
-      await recordDispatchTerminal(budget, {
-        dispatchId,
-        parentDispatchId,
+      const endedAt = new Date().toISOString();
+      const termTimeout = await applyDispatchTerminal(budgetPath, sessionId, {
+        dispatch: {
+          id: dispatchId,
+          parent_id: parentDispatchId,
+          role: roleName,
+          tier: role.tier,
+          tokens_in: 0,
+          tokens_out: 0,
+          started_at: startedAtIso,
+          ended_at: endedAt,
+          status: "fail",
+        },
         roleName,
-        tier: role.tier,
-        startedAtIso,
-        usage: { input: 0, output: 0, cacheRead: 0 },
-        status: "fail",
-      });
-      await applyBudgetAfterDispatch(budget, {
-        roleName,
         dispatchId,
-        subtaskId,
         outputOk: false,
+        subtaskId,
+        plan: null,
         breadcrumbPath: "",
+        model: modelId,
       });
+      if (!termTimeout.ok) {
+        return failureOutput(termTimeout.code, termTimeout.message);
+      }
       return failureOutput("TIMEOUT", "timeout awaiting agent");
     }
     if (raced.kind === "cancelled") {
-      logParadius(cwd, {
+      await logParadius(cwd, {
         event: "mcp.dispatch.end",
         sessionId,
         dispatchId,
@@ -228,26 +174,34 @@ export async function runPrintSessionFlow(opts: RunPrintSessionFlowOpts): Promis
         durationMs: Date.now() - startedAt,
         status: "fail",
       });
-      await recordDispatchTerminal(budget, {
-        dispatchId,
-        parentDispatchId,
+      const endedAt = new Date().toISOString();
+      const termCancel = await applyDispatchTerminal(budgetPath, sessionId, {
+        dispatch: {
+          id: dispatchId,
+          parent_id: parentDispatchId,
+          role: roleName,
+          tier: role.tier,
+          tokens_in: 0,
+          tokens_out: 0,
+          started_at: startedAtIso,
+          ended_at: endedAt,
+          status: "fail",
+        },
         roleName,
-        tier: role.tier,
-        startedAtIso,
-        usage: { input: 0, output: 0, cacheRead: 0 },
-        status: "fail",
-      });
-      await applyBudgetAfterDispatch(budget, {
-        roleName,
         dispatchId,
-        subtaskId,
         outputOk: false,
+        subtaskId,
+        plan: null,
         breadcrumbPath: "",
+        model: modelId,
       });
+      if (!termCancel.ok) {
+        return failureOutput(termCancel.code, termCancel.message);
+      }
       return failureOutput("CANCELLED", "readonly role violated by edit/write/shell tool_call");
     }
     if (raced.kind === "error") {
-      logParadius(cwd, {
+      await logParadius(cwd, {
         event: "mcp.dispatch.end",
         sessionId,
         dispatchId,
@@ -259,27 +213,41 @@ export async function runPrintSessionFlow(opts: RunPrintSessionFlowOpts): Promis
         durationMs: Date.now() - startedAt,
         status: "fail",
       });
-      await recordDispatchTerminal(budget, {
-        dispatchId,
-        parentDispatchId,
+      const endedAt = new Date().toISOString();
+      const termErr = await applyDispatchTerminal(budgetPath, sessionId, {
+        dispatch: {
+          id: dispatchId,
+          parent_id: parentDispatchId,
+          role: roleName,
+          tier: role.tier,
+          tokens_in: 0,
+          tokens_out: 0,
+          started_at: startedAtIso,
+          ended_at: endedAt,
+          status: "fail",
+        },
         roleName,
-        tier: role.tier,
-        startedAtIso,
-        usage: { input: 0, output: 0, cacheRead: 0 },
-        status: "fail",
-      });
-      await applyBudgetAfterDispatch(budget, {
-        roleName,
         dispatchId,
-        subtaskId,
         outputOk: false,
+        subtaskId,
+        plan: null,
         breadcrumbPath: "",
+        model: modelId,
       });
-      return failureOutput("UNKNOWN", raced.message);
+      if (!termErr.ok) {
+        return failureOutput(termErr.code, termErr.message);
+      }
+      const pe = raced.cause instanceof PrintRemoteError ? raced.cause : null;
+      const tail = pe?.nonJsonTail?.filter((l) => l.length > 0);
+      return failureOutput("UNKNOWN", raced.message, {
+        ...(tail?.length
+          ? { error: { code: "UNKNOWN", message: raced.message, non_json_stdout_tail: tail } }
+          : {}),
+      });
     }
     const durationMs = Date.now() - startedAt;
     const usage = accumulator.usage ?? { input: 0, output: 0, cacheRead: 0 };
-    logParadius(cwd, {
+    await logParadius(cwd, {
       event: "mcp.dispatch.end",
       sessionId,
       dispatchId,
@@ -291,18 +259,19 @@ export async function runPrintSessionFlow(opts: RunPrintSessionFlowOpts): Promis
       durationMs,
       status: "ok",
     });
-    await budget.increment(roleName, usage);
-    await recordDispatchTerminal(budget, {
-      dispatchId,
-      parentDispatchId,
-      roleName,
-      tier: role.tier,
-      startedAtIso,
-      usage,
-      status: "ok",
-    });
+    await budget.commit(dispatchId, roleName, usage);
+    reservationSettled = true;
     const stopReason = accumulator.stopReason ?? "success";
-    const parsedDecisions = tryParseDecisionsFromAssistantText(accumulator.text);
+    const decisionsMeta = parseDecisionsFromAssistantText(accumulator.text);
+    const parsedDecisions = decisionsMeta.decisions;
+    if (decisionsMeta.parseFailed) {
+      logDecisionsParseFailed(cwd, {
+        sessionId,
+        dispatchId,
+        fence: decisionsMeta.pickedFence === "none" ? "json" : decisionsMeta.pickedFence,
+        reason: "unparseable_or_empty_decisions",
+      });
+    }
     const parsedPlan = tryParsePlanFromAssistantText(accumulator.text);
     const writeBc = writeBreadcrumbFn ?? writeBreadcrumb;
     const breadcrumb_path = await writeBc({
@@ -310,7 +279,7 @@ export async function runPrintSessionFlow(opts: RunPrintSessionFlowOpts): Promis
       role: roleName,
       taskAbbrev,
       acpSessionId: accumulator.sessionId ?? "",
-      model: resolveModelId(role.model),
+      model: modelId,
       modeId: enforcement.modeId,
       durationMs,
       usage,
@@ -319,15 +288,40 @@ export async function runPrintSessionFlow(opts: RunPrintSessionFlowOpts): Promis
       ...(subtaskId ? { subtaskId } : {}),
       ...(parsedDecisions ? { decisions: parsedDecisions } : {}),
     });
-    await applyBudgetAfterDispatch(budget, {
+    const endedAt = new Date().toISOString();
+    const termOk = await applyDispatchTerminal(budgetPath, sessionId, {
+      dispatch: {
+        id: dispatchId,
+        parent_id: parentDispatchId,
+        role: roleName,
+        tier: role.tier,
+        tokens_in: usage.input,
+        tokens_out: usage.output,
+        started_at: startedAtIso,
+        ended_at: endedAt,
+        status: "ok",
+      },
       roleName,
       dispatchId,
-      subtaskId,
       outputOk: true,
-      plan: parsedPlan,
+      subtaskId,
+      plan: parsedPlan ?? null,
       decisions: parsedDecisions,
       breadcrumbPath: breadcrumb_path,
+      model: modelId,
     });
+    if (!termOk.ok) {
+      return failureOutput(termOk.code, termOk.message, {
+        result: accumulator.text,
+        session_id: accumulator.sessionId ?? "",
+        duration_ms: durationMs,
+        usage,
+        tool_calls: accumulator.toolCalls,
+        breadcrumb_path,
+        ...(parsedPlan ? { plan: parsedPlan } : {}),
+        ...(parsedDecisions ? { decisions: parsedDecisions } : {}),
+      });
+    }
     return {
       ok: true,
       result: accumulator.text,
@@ -342,6 +336,9 @@ export async function runPrintSessionFlow(opts: RunPrintSessionFlowOpts): Promis
   } finally {
     timeout.cancel();
     client.kill();
+    if (!reservationSettled) {
+      await budget.cancel(dispatchId).catch(() => {});
+    }
     if (ownedLogger) await logger.close().catch(() => {});
   }
 }

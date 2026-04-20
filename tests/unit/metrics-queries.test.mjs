@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import {
   buildDispatchTree,
   buildSessionSummary,
+  iterateAllNdjson,
   topRoles,
 } from "../../dist/lib/metrics-queries.mjs";
 
@@ -73,5 +74,22 @@ describe("metrics-queries", () => {
     assert.ok(t);
     assert.equal(t.dispatchId, "d1");
     assert.equal(t.role, "explore");
+  });
+
+  it("oversized NDJSON line is salvaged via truncateNdjsonLine (truncated marker)", async () => {
+    const logDir = join(dir, ".cursor-session", "logs");
+    const huge = JSON.stringify({
+      ts: "2026-04-18T10:00:00.000Z",
+      event: "mcp.dispatch.start",
+      sessionId: "s1",
+      payload: "x".repeat(20_000),
+    });
+    await writeFile(join(logDir, "paradius.ndjson"), `${huge}\n`, "utf8");
+    const rows = [];
+    for await (const row of iterateAllNdjson(dir)) {
+      rows.push(row);
+    }
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].truncated, true);
   });
 });

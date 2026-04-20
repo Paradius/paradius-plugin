@@ -20,7 +20,7 @@ describe("dashboard HTML", () => {
     await writeFile(join(dir, "package.json"), '{"version":"1"}', "utf8");
     const srv = await createDashboardServer({ cwd: dir, port: 0 });
     try {
-      const r = await fetch(srv.url + "/");
+      const r = await fetch(`${srv.url}/`);
       assert.equal(r.status, 200);
       assert.equal(r.headers.get("content-type"), "text/html; charset=utf-8");
       const body = await r.text();

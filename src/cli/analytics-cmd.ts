@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 
-import { createDashboardServer } from "../dashboard/server.js";
+import { type DashboardServer, createDashboardServer } from "../dashboard/server.js";
 
 export interface AnalyticsMainHooks {
   /** When resolved, closes the server and ends `analyticsMain` (for tests). */
@@ -18,7 +18,8 @@ function parsePort(raw: string | undefined, env: NodeJS.ProcessEnv): number | { 
     const e = env.PARADIUS_DASHBOARD_PORT;
     if (e == null || e === "") return 0;
     const n = Number.parseInt(e, 10);
-    if (!Number.isFinite(n) || n < 0 || n > 65535) return { error: "invalid PARADIUS_DASHBOARD_PORT" };
+    if (!Number.isFinite(n) || n < 0 || n > 65535)
+      return { error: "invalid PARADIUS_DASHBOARD_PORT" };
     return n;
   }
   const n = Number.parseInt(raw, 10);
@@ -49,6 +50,8 @@ export async function analyticsMain(
   let i = 0;
   let portFlag: string | undefined;
   let noOpen = false;
+  let fromArg: string | undefined;
+  let toArg: string | undefined;
   while (i < argv.length) {
     const a = argv[i];
     if (a === "--help" || a === "-h") {
@@ -70,7 +73,23 @@ export async function analyticsMain(
       i += 2;
       continue;
     }
-    if (a === "--from" || a === "--to") {
+    if (a === "--from") {
+      const v = argv[i + 1];
+      if (v == null || v.startsWith("--")) {
+        process.stderr.write("paradius analytics: --from requires a value\n");
+        return 1;
+      }
+      fromArg = v;
+      i += 2;
+      continue;
+    }
+    if (a === "--to") {
+      const v = argv[i + 1];
+      if (v == null || v.startsWith("--")) {
+        process.stderr.write("paradius analytics: --to requires a value\n");
+        return 1;
+      }
+      toArg = v;
       i += 2;
       continue;
     }
@@ -88,7 +107,7 @@ export async function analyticsMain(
     return 1;
   }
 
-  let server;
+  let server: DashboardServer;
   try {
     server = await createDashboardServer({ cwd: process.cwd(), port: parsed });
   } catch (err) {
@@ -98,10 +117,27 @@ export async function analyticsMain(
     return 1;
   }
 
-  process.stdout.write(`Dashboard running at ${server.url}\nCtrl+C to stop\n`);
+  const qs: string[] = [];
+  if (fromArg) qs.push(`from=${encodeURIComponent(fromArg)}`);
+  if (toArg) qs.push(`to=${encodeURIComponent(toArg)}`);
+  const inner =
+    qs.length > 0
+      ? `?token=${encodeURIComponent(server.token)}&${qs.join("&")}`
+      : `?token=${encodeURIComponent(server.token)}`;
+  const fragment = `#/${inner}`;
+
+  process.stdout.write(`Dashboard running at ${server.url}${fragment}\n`);
+  process.stdout.write(`Token: ${server.token}\n`);
+  process.stdout.write("Authorization: Bearer <token> required for /api/*\n");
+  process.stdout.write("Ctrl+C to stop\n");
+
+  if (env.PARADIUS_STOPWHEN_TEST === "1") {
+    await server.close();
+    return 0;
+  }
 
   if (!noOpen) {
-    openBrowser(server.url);
+    openBrowser(`${server.url}${fragment}`);
   }
 
   const shutdown = async (): Promise<void> => {

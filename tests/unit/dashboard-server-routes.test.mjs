@@ -52,8 +52,9 @@ describe("dashboard server routes", () => {
     await mkdir(doneDir, { recursive: true });
     await writeFile(join(doneDir, ".session.done"), "{}", "utf8");
     const srv = await createDashboardServer({ cwd: dir, port: 0 });
+    const auth = { Authorization: `Bearer ${srv.token}` };
     try {
-      await fn(srv.url);
+      await fn(srv.url, auth);
     } finally {
       await srv.close();
       await rm(dir, { recursive: true, force: true });
@@ -61,8 +62,8 @@ describe("dashboard server routes", () => {
   }
 
   it("GET /api/health returns version", async () => {
-    await withServer(async (base) => {
-      const r = await fetch(`${base}/api/health`);
+    await withServer(async (base, auth) => {
+      const r = await fetch(`${base}/api/health`, { headers: auth });
       assert.equal(r.status, 200);
       const j = await r.json();
       assert.equal(j.ok, true);
@@ -71,8 +72,8 @@ describe("dashboard server routes", () => {
   });
 
   it("GET /api/overview returns shape", async () => {
-    await withServer(async (base) => {
-      const r = await fetch(`${base}/api/overview`);
+    await withServer(async (base, auth) => {
+      const r = await fetch(`${base}/api/overview`, { headers: auth });
       assert.equal(r.status, 200);
       const j = await r.json();
       assert.ok("totals" in j && "today" in j && "topRoles" in j);
@@ -80,8 +81,8 @@ describe("dashboard server routes", () => {
   });
 
   it("GET /api/sessions filters and paginates", async () => {
-    await withServer(async (base) => {
-      const r = await fetch(`${base}/api/sessions?status=done&limit=2`);
+    await withServer(async (base, auth) => {
+      const r = await fetch(`${base}/api/sessions?status=done&limit=2`, { headers: auth });
       assert.equal(r.status, 200);
       const j = await r.json();
       assert.equal(j.total, 1);
@@ -90,18 +91,20 @@ describe("dashboard server routes", () => {
   });
 
   it("GET /api/sessions/:id returns session detail", async () => {
-    await withServer(async (base) => {
-      const r = await fetch(`${base}/api/sessions/abc12345`);
+    await withServer(async (base, auth) => {
+      const r = await fetch(`${base}/api/sessions/abc12345`, { headers: auth });
       assert.equal(r.status, 200);
       const j = await r.json();
-      assert.equal(j.summary.sessionId, "abc12345");
-      assert.ok(Array.isArray(j.tree));
+      assert.equal(j.session.summary.sessionId, "abc12345");
+      assert.ok(Array.isArray(j.session.tree));
     });
   });
 
   it("rejects traversal session id", async () => {
-    await withServer(async (base) => {
-      const r = await fetch(`${base}/api/sessions/${encodeURIComponent("../etc/passwd")}`);
+    await withServer(async (base, auth) => {
+      const r = await fetch(`${base}/api/sessions/${encodeURIComponent("../etc/passwd")}`, {
+        headers: auth,
+      });
       assert.equal(r.status, 400);
       const j = await r.json();
       assert.equal(j.error.code, "INVALID_SESSION_ID");
@@ -109,23 +112,23 @@ describe("dashboard server routes", () => {
   });
 
   it("404 for unknown session", async () => {
-    await withServer(async (base) => {
-      const r = await fetch(`${base}/api/sessions/nope-nope-nope`);
+    await withServer(async (base, auth) => {
+      const r = await fetch(`${base}/api/sessions/nope-nope-nope`, { headers: auth });
       assert.equal(r.status, 404);
     });
   });
 
   it("GET /api/roles/stats accepts from", async () => {
-    await withServer(async (base) => {
-      const r = await fetch(`${base}/api/roles/stats?from=2026-01-01`);
+    await withServer(async (base, auth) => {
+      const r = await fetch(`${base}/api/roles/stats?from=2026-01-01`, { headers: auth });
       assert.equal(r.status, 200);
       assert.ok(Array.isArray(await r.json()));
     });
   });
 
   it("GET unknown returns 404 JSON", async () => {
-    await withServer(async (base) => {
-      const r = await fetch(`${base}/api/unknown`);
+    await withServer(async (base, auth) => {
+      const r = await fetch(`${base}/api/unknown`, { headers: auth });
       assert.equal(r.status, 404);
     });
   });

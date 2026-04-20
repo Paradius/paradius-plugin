@@ -3,7 +3,11 @@
   "hooks": {
     "sessionStart": [{ "command": "node dist/hooks/session-start.mjs" }],
     "preToolUse": [
-      { "command": "node dist/hooks/pre-tool-task-deny.mjs", "matcher": "Task" }
+      {
+        "command": "node dist/hooks/before-tool-task-deny.mjs",
+        "matcher": "Task",
+        "failClosed": true
+      }
     ],
     "beforeMCPExecution": [
       {
@@ -26,17 +30,17 @@
       },
       {
         "command": "node dist/hooks/before-shell-agent-deny.mjs",
-        "matcher": "(^|\\s|/)(cursor-agent|agent)(\\s|$)",
+        "matcher": "(^|[;&|`]|\\$\\(|\\s)(cursor-agent|agent)(\\s|$)|(^|\\s)\\S*/(?:cursor-)?agent(\\s|$)",
         "failClosed": true
       }
     ],
     "beforeReadFile": [
       {
         "command": "node dist/hooks/before-read-file-secrets.mjs",
-        "matcher": "\\.env$|\\.env\\.[^./]+$|credentials|\\.key$|\\.pem$|id_rsa|id_dsa|secrets\\.json",
+        "matcher": "\\.env|\\.envrc|credentials|secrets\\.json|\\.key|\\.pem|id_rsa|id_dsa|id_ed25519|id_ecdsa|id_ed25519_sk|id_ecdsa_sk|kubeconfig|\\.npmrc|\\.netrc|\\.pypirc|\\.tfvars|\\.tfstate|application_default|firebase-service|\\.kube",
         "failClosed": true
       }
     ],
-    "preCompact": [{ "command": "node dist/hooks/pre-compact-warn.mjs" }]
+    "preCompact": [{ "command": "node dist/hooks/before-compact-warn.mjs" }]
   }
 }

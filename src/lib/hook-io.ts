@@ -1,7 +1,10 @@
 import type { Readable } from "node:stream";
+import type { z } from "zod";
+import { type HookEnvelope, HookEnvelopeSchema } from "./hook-envelope.js";
 
-export async function readStdinJson<T = Record<string, unknown>>(
+export async function readStdinJson<T = HookEnvelope>(
   stream: Readable = process.stdin,
+  opts?: { schema?: z.ZodType<T> },
 ): Promise<T> {
   const chunks: Buffer[] = [];
   for await (const chunk of stream) {
@@ -9,7 +12,22 @@ export async function readStdinJson<T = Record<string, unknown>>(
   }
   const raw = Buffer.concat(chunks).toString("utf8").trim();
   if (!raw) return {} as T;
-  return JSON.parse(raw) as T;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (e) {
+    throw new Error(`HOOK_ENVELOPE_INVALID: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  const schema = opts?.schema;
+  try {
+    if (schema) {
+      return schema.parse(parsed) as T;
+    }
+    return HookEnvelopeSchema.parse(parsed) as T;
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    throw new Error(`HOOK_ENVELOPE_INVALID: ${msg}`);
+  }
 }
 
 export function emit(obj: unknown): void {

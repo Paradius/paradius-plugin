@@ -58,7 +58,10 @@ export function resolveDevRepo(env: NodeJS.ProcessEnv = process.env): DevRepoCon
 export async function ensureDevRepo(
   cfg: DevRepoConfig,
   options?: { runGit?: GitSpawnFn },
-): Promise<{ action: "cloned" | "pulled" | "existed" }> {
+): Promise<{
+  action: "cloned" | "pulled" | "existed" | "existed-stale";
+  stderr?: string;
+}> {
   const runGit = options?.runGit ?? runGitCommand;
   const exists = await pathExists(cfg.path);
   if (!exists) {
@@ -70,7 +73,8 @@ export async function ensureDevRepo(
   try {
     await runGit(["-C", cfg.path, "pull", "--ff-only", "origin", "main"]);
     return { action: "pulled" };
-  } catch {
-    return { action: "existed" };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { action: "existed-stale", stderr: msg };
   }
 }

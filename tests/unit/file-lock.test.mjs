@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { withFileLock } from "../../dist/lib/file-lock.mjs";
@@ -37,7 +38,19 @@ describe("withFileLock", () => {
   });
 
   it("throws after maxAttempts when lock file exists", async () => {
-    await writeFile(`${baseFile}.lock`, "stale", "utf8");
+    const sleeper = spawn("sleep", ["30"], { stdio: "ignore" });
+    const pid = sleeper.pid;
+    assert.ok(pid !== undefined);
+    await writeFile(
+      `${baseFile}.lock`,
+      JSON.stringify({
+        version: 1,
+        pid,
+        hostname: hostname(),
+        acquired_at: new Date().toISOString(),
+      }),
+      "utf8",
+    );
     await assert.rejects(
       () => withFileLock(baseFile, async () => {}, { maxAttempts: 5, retryMs: 1 }),
       (err) => {
@@ -46,6 +59,13 @@ describe("withFileLock", () => {
         return true;
       },
     );
+    // Best-effort cleanup — sandboxed environments may reject SIGKILL with
+    // EACCES. The sleeper will be reaped when the test worker exits.
+    try {
+      sleeper.kill("SIGKILL");
+    } catch {
+      /* sandbox blocked kill; fine */
+    }
   });
 
   it("unlinks lock after fn completes", async () => {

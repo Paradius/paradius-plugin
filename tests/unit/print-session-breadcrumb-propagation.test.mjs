@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { Budget, getBudgetPath } from "../../dist/config/budget.mjs";
+import { ActivePlanSchema, Budget, getBudgetPath } from "../../dist/config/budget.mjs";
 import { resolveRole } from "../../dist/config/roles/index.mjs";
 import { resolveEnforcement } from "../../dist/dispatcher/permissions.mjs";
 import { PrintClient } from "../../dist/dispatcher/print-client.mjs";
@@ -40,6 +40,13 @@ describe("runPrintSessionFlow — breadcrumb subtaskId + decisions", () => {
     await mkdir(join(sDir, "logs"), { recursive: true });
     budget = new Budget(getBudgetPath(cwd, sessionId), { sessionId });
     await budget.load();
+    await budget.setActivePlan(
+      ActivePlanSchema.parse({
+        path: "plan.md",
+        planner_dispatch_id: "seed",
+        subtasks: [{ id: "setup-deps", title: "deps", status: "pending", decisions: [] }],
+      }),
+    );
     logger = await createLogger({ sessionId, logDir: join(sDir, "logs") });
   });
 

@@ -1,6 +1,6 @@
 ---
 name: "test-driven-development"
-description: "Use when implementing any feature, bugfix, or behavior change, before writing implementation code. Enforces RED-GREEN-REFACTOR with falsifiable tests, and binds the planner / implementer / review-gates chain to test-first discipline."
+description: "Use before implementation; enforces RED-GREEN-REFACTOR with falsifiable tests."
 ---
 
 # Test-Driven Development

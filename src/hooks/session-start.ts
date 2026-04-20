@@ -1,14 +1,23 @@
+import { spawnSync } from "node:child_process";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Budget, getBudgetPath, migrateLegacyBudgetIfNeeded } from "../config/budget.js";
 import { detectCapabilities } from "../config/workspace/capabilities.js";
 import { detectProfile } from "../config/workspace/profiles.js";
 import { purgeOld } from "../lib/attachment-store.js";
+import { diskSweep } from "../lib/disk-sweep.js";
 import { syncDocs } from "../lib/docs-sync.js";
 import { emit, emitError, readStdinJson } from "../lib/hook-io.js";
+import { readInstallState } from "../lib/install-state.js";
 import { appendLog } from "../lib/logger.js";
+import { effectivePreCompletionCommand } from "../lib/pre-completion-config.js";
 import { loadRules } from "../lib/rule-loader.js";
+import { isValidSessionId } from "../lib/session-id.js";
 import { detectIncompleteSessions } from "../lib/session-reconstruction.js";
+import { renderIncompleteBlock } from "../lib/session-start-render.js";
+import { warnIfSessionIdShared } from "../lib/session-state.js";
+import { renderInstallStatusLine } from "./install-status-render.js";
 
 const HOOK = "session-start";
 const PLUGIN_VERSION = "2.0.0-alpha.0";
@@ -28,6 +37,9 @@ async function main(): Promise<void> {
     const capabilities = await detectCapabilities(cwd);
 
     await migrateLegacyBudgetIfNeeded(cwd, sessionId);
+    if (isValidSessionId(sessionId)) {
+      await warnIfSessionIdShared(sessionId, cwd, { selfPid: process.pid });
+    }
     const budgetPath = getBudgetPath(cwd, sessionId);
     const budget = new Budget(budgetPath, { sessionId });
     const summary = await budget.summary();
@@ -36,6 +48,55 @@ async function main(): Promise<void> {
     const warn = summary.warning ? " WARN" : "";
 
     const pluginRoot = fileURLToPath(new URL("../..", import.meta.url));
+    const defaultInstallDir = join(
+      homedir(),
+      ".cursor",
+      "plugins",
+      "local",
+      "paradius-cursor-plugin",
+    );
+    const installDir = process.env.PARADIUS_INSTALL_DIR?.trim() || defaultInstallDir;
+    const devRepo = process.env.PARADIUS_DEV_REPO?.trim() || pluginRoot;
+
+    let installStatusLine = "";
+    try {
+      const state = await readInstallState(installDir);
+      if (state.kind === "absent") {
+        installStatusLine = renderInstallStatusLine({ kind: "absent" });
+      } else if (state.kind === "corrupt") {
+        installStatusLine = renderInstallStatusLine({ kind: "corrupt", error: state.error });
+      } else {
+        const { installed_sha, tool_version } = state.data;
+        const head = spawnSync("git", ["-C", devRepo, "rev-parse", "HEAD"], { encoding: "utf8" });
+        if (head.status !== 0) {
+          installStatusLine = renderInstallStatusLine({ kind: "absent" });
+        } else {
+          const headSha = head.stdout.trim();
+          let behind: number | undefined;
+          if (headSha !== installed_sha && /^[a-f0-9]{40}$/.test(headSha)) {
+            const count = spawnSync(
+              "git",
+              ["-C", devRepo, "rev-list", "--count", `${installed_sha}..${headSha}`],
+              { encoding: "utf8" },
+            );
+            if (count.status === 0) {
+              const n = Number.parseInt(count.stdout.trim(), 10);
+              if (!Number.isNaN(n)) behind = n;
+            }
+          }
+          installStatusLine = renderInstallStatusLine({
+            kind: "present",
+            installed_sha: installed_sha,
+            head_sha: headSha,
+            tool_version,
+            ...(behind !== undefined ? { behind } : {}),
+          });
+        }
+      }
+    } catch {
+      /* non-fatal */
+    }
+
     const rulesAssetsDir = join(pluginRoot, "assets/rules");
     let mainRulesBlock = "";
     try {
@@ -104,21 +165,25 @@ async function main(): Promise<void> {
       });
     }
 
+    try {
+      const sweep = await diskSweep(cwd);
+      if (sweep.removedTmp > 0 || sweep.removedOrphans > 0) {
+        await appendLog(HOOK, cwd, {
+          sessionId,
+          diskSweep: sweep,
+        });
+      }
+    } catch (err) {
+      await appendLog(HOOK, cwd, {
+        sessionId,
+        diskSweepError: err instanceof Error ? err.message : String(err),
+      });
+    }
+
     let incompleteBlock = "";
     try {
-      const staleIds = await detectIncompleteSessions(cwd, { currentSessionId: sessionId });
-      if (staleIds.length > 0) {
-        incompleteBlock = `
-
-## Sesiones incompletas detectadas
-IDs: ${staleIds.join(", ")}
-
-Si el cliente quiere retomar alguna:
-  paradius_dispatch("main", "recover session <id>")
-  // o invocá el tool directo:
-  paradius_recover_session({ session_id: "<id>" })
-`;
-      }
+      const rows = await detectIncompleteSessions(cwd, { currentSessionId: sessionId });
+      incompleteBlock = renderIncompleteBlock(rows);
     } catch (err) {
       await appendLog(HOOK, cwd, {
         sessionId,
@@ -132,12 +197,19 @@ Si el cliente quiere retomar alguna:
       `budget: ${summary.used}/${summary.cap} dispatches, ~${tokensK}K/${tokensCapK}K tokens${warn}`,
       `version=${PLUGIN_VERSION}`,
     ];
+    if (installStatusLine) contextLines.push(installStatusLine);
     if (docsContextLine) contextLines.push(docsContextLine);
+    try {
+      const pc = await effectivePreCompletionCommand(cwd);
+      contextLines.push(`precompletion: ${pc.command} (${pc.source})`);
+    } catch {
+      /* non-fatal */
+    }
     contextLines.push("dispatcher=mcp_paradius_dispatch", "[/PARADIUS_ACTIVE]");
 
     const out = {
       env: {
-        ACTIVE_PROFILE: detection.profile,
+        PARADIUS_ACTIVE_PROFILE: detection.profile,
         PARADIUS_SESSION_ID: sessionId,
         PARADIUS_PLUGIN_VERSION: PLUGIN_VERSION,
         PARADIUS_BUDGET_PATH: budgetPath,

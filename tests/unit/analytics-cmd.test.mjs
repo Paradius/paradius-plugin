@@ -87,7 +87,11 @@ describe("analyticsMain", () => {
         const stopWhen = new Promise((r) => {
           setTimeout(r, 150);
         });
-        const code = await analyticsMain(["--no-open"], { PARADIUS_DASHBOARD_PORT: "0" }, { stopWhen });
+        const code = await analyticsMain(
+          ["--no-open"],
+          { PARADIUS_DASHBOARD_PORT: "0" },
+          { stopWhen },
+        );
         assert.equal(code, 0);
         assert.ok(out.includes("127.0.0.1"));
       } finally {

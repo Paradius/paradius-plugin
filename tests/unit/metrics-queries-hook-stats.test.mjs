@@ -28,7 +28,7 @@ describe("hookStats", () => {
     rows.push(
       JSON.stringify({
         ts: "2026-02-10T12:01:00.000Z",
-        event: "hook.preCompactWarn",
+        event: "hook.beforeCompactWarn",
         sessionId: "s1",
         decision: "warn",
       }),

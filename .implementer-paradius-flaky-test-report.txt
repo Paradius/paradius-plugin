@@ -1,0 +1,22 @@
+Implementer deliverable: flaky dashboard SIGTERM test
+
+## Files created/modified
+- CREATED: tests/helpers/can-deliver-signals.mjs (~28 lines) — extracted canDeliverSignals from mcp-cleanup with same SIGKILL probe + module cache.
+- MODIFIED: tests/integration/mcp-cleanup.test.mjs — import helper; removed inline duplicate.
+- MODIFIED: tests/unit/paradius-dashboard-tool.test.mjs — import helper; gated "stop with live pid sends SIGTERM and returns stopped" with win32 early return + t.skip when !canDeliverSignals(); callback async (t).
+
+## Tests gated
+- ONLY: paradius_dashboard MCP tool > with temp workspace > "stop with live pid sends SIGTERM and returns stopped"
+- No other test in that file asserts post-SIGTERM death; "status with file + live pid" only checks running state.
+
+## Plan ambiguities
+- Step 4 suggested SIGTERM in extracted helper; implemented exact mcp-cleanup behavior (SIGKILL probe) per "match existing pattern".
+
+## Verification (2026-04-20, paradius-cursor-plugin/)
+- pnpm lint: exit 0
+- pnpm build: exit 0
+- pnpm test: exit 0 — pass 1063, fail 0, skip 0 (signals delivered in this environment; skip appears when sandbox blocks signals)
+
+## LOC
+- Helper: ~28 lines
+- Net edits: small removals from mcp-cleanup + imports + ~6 lines gate in dashboard test

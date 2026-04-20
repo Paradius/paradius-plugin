@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { afterEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { killAllSpawned, trackChild } from "../../dist/dispatcher/spawn.mjs";
+import { canDeliverSignals } from "../helpers/can-deliver-signals.mjs";
 
 const HARNESS = fileURLToPath(new URL("../fixtures/mcp-cleanup-harness.mjs", import.meta.url));
 
@@ -12,9 +13,9 @@ function isAlive(pid) {
     process.kill(pid, 0);
     return true;
   } catch (err) {
-    if (err?.code === "ESRCH") return false;
-    if (err?.code === "EPERM") return true;
-    throw err;
+    // Only ESRCH proves the process is dead. EPERM, EACCES (sandbox/seccomp),
+    // or any other errno means "cannot confirm death" — treat as alive.
+    return err?.code !== "ESRCH";
   }
 }
 
@@ -28,8 +29,12 @@ async function waitUntil(predicate, timeoutMs = 2000, pollMs = 25) {
 }
 
 describe("spawn cleanup registry (unit)", () => {
-  it("killAllSpawned stops a detached child", async () => {
+  it("killAllSpawned stops a detached child", async (t) => {
     if (process.platform === "win32") return;
+    if (!canDeliverSignals()) {
+      t.skip("signal delivery blocked by sandbox; cannot exercise SIGTERM cleanup");
+      return;
+    }
     const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e9)"], {
       detached: true,
       stdio: "ignore",
@@ -48,7 +53,11 @@ describe("mcp server signal → child cleanup (integration)", () => {
 
   afterEach(async () => {
     if (harness && harness.exitCode === null) {
-      harness.kill("SIGKILL");
+      try {
+        harness.kill("SIGKILL");
+      } catch {
+        /* sandbox blocked kill; harness is reaped when worker exits */
+      }
       await once(harness, "exit").catch(() => {});
     }
     if (childPid && isAlive(childPid)) {
@@ -58,7 +67,7 @@ describe("mcp server signal → child cleanup (integration)", () => {
         try {
           process.kill(childPid, "SIGKILL");
         } catch {
-          /* already gone */
+          /* already gone or sandbox-blocked */
         }
       }
     }
@@ -66,8 +75,12 @@ describe("mcp server signal → child cleanup (integration)", () => {
     childPid = undefined;
   });
 
-  it("SIGTERM to harness kills the tracked detached child", async () => {
+  it("SIGTERM to harness kills the tracked detached child", async (t) => {
     if (process.platform === "win32") return;
+    if (!canDeliverSignals()) {
+      t.skip("signal delivery blocked by sandbox; cannot assert SIGTERM propagation");
+      return;
+    }
     harness = spawn(process.execPath, [HARNESS], { stdio: ["ignore", "pipe", "inherit"] });
 
     let stdoutBuf = "";
@@ -87,8 +100,12 @@ describe("mcp server signal → child cleanup (integration)", () => {
     assert.ok(died, `child ${childPid} still alive 2s after harness SIGTERM`);
   });
 
-  it("SIGINT to harness also kills the tracked detached child", async () => {
+  it("SIGINT to harness also kills the tracked detached child", async (t) => {
     if (process.platform === "win32") return;
+    if (!canDeliverSignals()) {
+      t.skip("signal delivery blocked by sandbox; cannot assert SIGINT propagation");
+      return;
+    }
     harness = spawn(process.execPath, [HARNESS], { stdio: ["ignore", "pipe", "inherit"] });
     let stdoutBuf = "";
     harness.stdout.on("data", (c) => {

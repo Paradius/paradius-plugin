@@ -35,7 +35,7 @@ globs: ["**/*.kt"]
 
 - Spring Kafka / MQTT / Redis APIs return platform types. Wrap at the adapter boundary in `internal/`, expose non-null or explicit `?` to `ports/`.
 
-## Reviewer checks (for `kotlin-spring-code-reviewer`)
+## Reviewer checks (for `code-reviewer` in Kotlin/Spring workspaces)
 
 1. New `!!` in `simpl-core-models` → block.
 2. New `lateinit` in `simpl-core-models` → block.

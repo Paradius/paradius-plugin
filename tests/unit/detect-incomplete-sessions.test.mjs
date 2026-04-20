@@ -42,6 +42,8 @@ async function writeSessionFixture(root, sessionId, opts) {
     withMarker = false,
     withBudget = true,
     withBreadcrumb = true,
+    withLegacyClosedMarker = false,
+    withStructuredClosedMarker = false,
   } = opts;
 
   const sessionPath = join(root, ".cursor-session", sessionId);
@@ -66,9 +68,35 @@ async function writeSessionFixture(root, sessionId, opts) {
     await utimes(bcPath, targetSec, targetSec);
   }
 
-  if (withMarker) {
+  if (withLegacyClosedMarker) {
+    await writeFile(
+      join(sessionPath, ".session.done"),
+      `${JSON.stringify({
+        version: 1,
+        outcome: "user-closed",
+        completed_at: new Date().toISOString(),
+        dispatch_stats: { ok: 1, fail: 0, trunc: 0, running: 0 },
+        gate_evidence: null,
+      })}\n`,
+    );
+  } else if (withStructuredClosedMarker) {
+    await writeFile(
+      join(sessionPath, ".session.done"),
+      `${JSON.stringify({
+        version: 1,
+        outcome: "gates-passed",
+        completed_at: new Date().toISOString(),
+        dispatch_stats: { ok: 1, fail: 0, trunc: 0, running: 0 },
+        gate_evidence: { reviewer_breadcrumbs: ["r.md"], verifier_breadcrumbs: ["v.md"] },
+      })}\n`,
+    );
+  } else if (withMarker) {
     await writeFile(join(sessionPath, ".session.done"), "");
   }
+}
+
+function sessionIds(rows) {
+  return rows.map((r) => r.sessionId).sort();
 }
 
 describe("detectIncompleteSessions", () => {
@@ -82,10 +110,11 @@ describe("detectIncompleteSessions", () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it("does NOT report clean session with all 'ok' dispatches", async () => {
+  it("does NOT report clean session with all 'ok' dispatches when a closed marker exists", async () => {
     await writeSessionFixture(root, "clean-sess", {
       statuses: ["ok", "ok", "ok"],
       idleMs: TEN_MIN_MS,
+      withLegacyClosedMarker: true,
     });
     const result = await detectIncompleteSessions(root);
     assert.deepEqual(result, []);
@@ -97,7 +126,8 @@ describe("detectIncompleteSessions", () => {
       idleMs: TEN_MIN_MS,
     });
     const result = await detectIncompleteSessions(root);
-    assert.deepEqual(result, ["running-sess"]);
+    assert.deepEqual(sessionIds(result), ["running-sess"]);
+    assert.equal(result[0].kind, "disrupted");
   });
 
   it("reports session with a 'fail' dispatch", async () => {
@@ -106,7 +136,8 @@ describe("detectIncompleteSessions", () => {
       idleMs: TEN_MIN_MS,
     });
     const result = await detectIncompleteSessions(root);
-    assert.deepEqual(result, ["fail-sess"]);
+    assert.deepEqual(sessionIds(result), ["fail-sess"]);
+    assert.equal(result[0].kind, "disrupted");
   });
 
   it("reports session with a 'trunc' dispatch", async () => {
@@ -115,14 +146,15 @@ describe("detectIncompleteSessions", () => {
       idleMs: TEN_MIN_MS,
     });
     const result = await detectIncompleteSessions(root);
-    assert.deepEqual(result, ["trunc-sess"]);
+    assert.deepEqual(sessionIds(result), ["trunc-sess"]);
+    assert.equal(result[0].kind, "disrupted");
   });
 
-  it("does NOT report session with .session.done marker even if 'running'", async () => {
+  it("does NOT report session with structured .session.done marker even if 'running'", async () => {
     await writeSessionFixture(root, "done-sess", {
       statuses: ["running"],
       idleMs: TEN_MIN_MS,
-      withMarker: true,
+      withStructuredClosedMarker: true,
     });
     const result = await detectIncompleteSessions(root);
     assert.deepEqual(result, []);
@@ -155,10 +187,11 @@ describe("detectIncompleteSessions", () => {
     assert.deepEqual(result, []);
   });
 
-  it("returns only the disrupted session when mixing clean, disrupted, and marker sessions", async () => {
+  it("returns only the disrupted session when mixing clean, disrupted, and closed sessions", async () => {
     await writeSessionFixture(root, "mix-clean", {
       statuses: ["ok", "ok"],
       idleMs: TEN_MIN_MS,
+      withLegacyClosedMarker: true,
     });
     await writeSessionFixture(root, "mix-disrupted", {
       statuses: ["running"],
@@ -167,9 +200,10 @@ describe("detectIncompleteSessions", () => {
     await writeSessionFixture(root, "mix-done", {
       statuses: ["running"],
       idleMs: TEN_MIN_MS,
-      withMarker: true,
+      withStructuredClosedMarker: true,
     });
     const result = await detectIncompleteSessions(root);
-    assert.deepEqual(result.sort(), ["mix-disrupted"]);
+    assert.deepEqual(sessionIds(result), ["mix-disrupted"]);
+    assert.equal(result[0].kind, "disrupted");
   });
 });

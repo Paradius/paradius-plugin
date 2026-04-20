@@ -12,6 +12,11 @@ if (!cwd || !workerId || !numStr) {
   process.exit(2);
 }
 const n = Number.parseInt(numStr, 10);
-for (let i = 0; i < n; i++) {
-  logParadius(cwd, { event: "concurrent.append", workerId, i });
+
+async function main() {
+  for (let i = 0; i < n; i++) {
+    await logParadius(cwd, { event: "concurrent.append", workerId, i });
+  }
 }
+
+void main();

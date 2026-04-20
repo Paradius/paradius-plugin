@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createDashboardServer } from "../../dist/dashboard/server.mjs";
@@ -46,7 +46,9 @@ describe("dashboard server security", () => {
     await writeFile(join(dir, "package.json"), '{"version":"1"}', "utf8");
     const srv = await createDashboardServer({ cwd: dir, port: 0 });
     try {
-      const r = await fetch(`${srv.url}/api/health`);
+      const r = await fetch(`${srv.url}/api/health`, {
+        headers: { Authorization: `Bearer ${srv.token}` },
+      });
       assert.equal(r.headers.get("access-control-allow-origin"), null);
     } finally {
       await srv.close();
@@ -66,5 +68,4 @@ describe("dashboard server security", () => {
       await srv.close();
     }
   });
-
 });

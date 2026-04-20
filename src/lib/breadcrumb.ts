@@ -1,5 +1,6 @@
-import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { atomicWrite } from "./atomic-write.js";
 
 export interface BreadcrumbInput {
   sessionDir: string;
@@ -54,6 +55,6 @@ export async function writeBreadcrumb(opts: BreadcrumbInput): Promise<string> {
     }
   }
   const body = lines.join("\n");
-  await writeFile(fullPath, `${body}\n`, "utf8");
+  await atomicWrite(fullPath, `${body}\n`);
   return fullPath;
 }

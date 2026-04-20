@@ -11,7 +11,7 @@
     "exitCode": 0,
     "stdoutJson": {
       "env": {
-        "ACTIVE_PROFILE": "simpl",
+        "PARADIUS_ACTIVE_PROFILE": "simpl",
         "PARADIUS_SESSION_ID": "test-e2e-simpl"
       }
     },

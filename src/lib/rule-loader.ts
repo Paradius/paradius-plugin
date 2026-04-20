@@ -12,7 +12,7 @@ import type { RuleToken } from "../config/workspace/rule-tokens.js";
  *
  * Current compositions:
  *  - `simpl-spring` → also loads `kotlin-simpl/` (observational SIMPL-Kotlin rules;
- *    split kept separate from canonical `kotlin/` per Gabriel 2026-04-17).
+ *    split kept separate from canonical `kotlin/` (rule-pack split 2026-04-17).
  */
 export const CAPABILITY_SIBLINGS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   "simpl-spring": Object.freeze(["kotlin-simpl"]),

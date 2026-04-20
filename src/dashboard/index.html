@@ -142,6 +142,24 @@
         padding-left: 1rem;
         margin: 0.25rem 0;
       }
+      .banner {
+        background: #1e2a3d;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 0.5rem 0.75rem;
+        margin-bottom: 0.75rem;
+        font-size: 0.85rem;
+        color: var(--muted);
+      }
+      .banner.warn {
+        border-color: #b45309;
+        color: #fdba74;
+      }
+      .meta {
+        font-size: 0.75rem;
+        color: var(--muted);
+        margin-bottom: 0.5rem;
+      }
     </style>
     <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.3/dist/cdn.min.js"></script>
@@ -153,11 +171,22 @@
       <a :class="{ active: route === '/roles' }" href="#/roles">Roles</a>
       <a :class="{ active: route === '/hooks' }" href="#/hooks">Hooks</a>
       <a :class="{ active: route === '/truncations' }" href="#/truncations">Truncations</a>
+      <a :class="{ active: route === '/ticket-cost' }" href="#/ticket-cost">Ticket cost</a>
+      <a :class="{ active: route === '/readiness' }" href="#/readiness">Readiness</a>
     </nav>
     <main>
       <template x-if="route === '/'">
         <section>
           <h2>Overview</h2>
+          <p class="meta" x-show="data.overview && data.overview.last_updated_at">
+            Updated <span x-text="data.overview.last_updated_at"></span>
+          </p>
+          <div class="banner" x-show="data.overview && data.overview.workspace">
+            Workspace <code x-text="data.overview.workspace"></code>
+          </div>
+          <div class="banner warn" x-show="data.overview && data.overview.partial_data">
+            Partial data: query window extends before earliest retained log.
+          </div>
           <template x-if="data.overview">
             <div>
               <div class="grid">
@@ -268,10 +297,19 @@
                 </div>
               </div>
               <h3>Dispatch tree</h3>
-              <template x-if="data.detail.tree && data.detail.tree.length">
+              <template x-if="data.detailFlat && data.detailFlat.length">
                 <ul class="tree">
-                  <template x-for="n in data.detail.tree" :key="n.dispatchId">
-                    <li x-html="renderNode(n)"></li>
+                  <template x-for="n in data.detailFlat" :key="n.dispatchId + '-' + n.depth">
+                    <li
+                      :style="'padding-left:' + (n.depth * 14) + 'px'"
+                    >
+                      <span x-text="n.dispatchId.slice(0, 8)"></span>
+                      · <span x-text="n.role"></span> ·
+                      <span x-text="n.tier"></span> ·
+                      <span x-text="n.durationMs"></span>ms · tok
+                      <span x-text="n.tokensOut"></span> ·
+                      <span x-text="n.status"></span>
+                    </li>
                   </template>
                 </ul>
               </template>
@@ -366,6 +404,149 @@
           </template>
         </section>
       </template>
+      <template x-if="route === '/ticket-cost'">
+        <section>
+          <h2>Ticket cost</h2>
+          <div class="filters">
+            <label>From <input type="date" x-model="filters.from" /></label>
+            <label>To <input type="date" x-model="filters.to" /></label>
+            <button type="button" @click="refresh()">Apply</button>
+          </div>
+          <template x-if="data.ticketCosts && data.ticketCosts.rows">
+            <div>
+              <p class="meta" x-show="data.ticketCosts.last_updated_at">
+                Updated <span x-text="data.ticketCosts.last_updated_at"></span>
+              </p>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Session</th>
+                    <th>Subtasks</th>
+                    <th>Est. manual $</th>
+                    <th>Actual $</th>
+                    <th>Savings $</th>
+                    <th>If Opus $</th>
+                    <th>If Sonnet $</th>
+                    <th>Leverage ×Opus</th>
+                    <th>Leverage ×Sonnet</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <template x-for="row in data.ticketCosts.rows" :key="row.session_id">
+                    <tr>
+                      <td x-text="row.session_id"></td>
+                      <td x-text="row.subtasks_count"></td>
+                      <td x-text="row.estimated_manual_cost_usd"></td>
+                      <td x-text="row.actual_paradius_cost_usd"></td>
+                      <td
+                        x-text="row.savings_per_ticket_usd"
+                        :style="row.savings_per_ticket_usd < 0 ? 'color:#f87171' : ''"
+                      ></td>
+                      <td x-text="row.cost_if_opus_only_usd"></td>
+                      <td x-text="row.cost_if_sonnet_only_usd"></td>
+                      <td
+                        x-text="row.leverage_vs_opus_x == null ? '–' : row.leverage_vs_opus_x.toFixed(1) + '×'"
+                      ></td>
+                      <td
+                        x-text="row.leverage_vs_sonnet_x == null ? '–' : row.leverage_vs_sonnet_x.toFixed(1) + '×'"
+                      ></td>
+                    </tr>
+                  </template>
+                </tbody>
+                <tfoot x-show="data.ticketCosts.totals">
+                  <tr>
+                    <th>Totals</th>
+                    <th></th>
+                    <th x-text="data.ticketCosts.totals && data.ticketCosts.totals.estimated_manual_cost_usd"></th>
+                    <th x-text="data.ticketCosts.totals && data.ticketCosts.totals.actual_paradius_cost_usd"></th>
+                    <th x-text="data.ticketCosts.totals && data.ticketCosts.totals.savings_per_ticket_usd"></th>
+                    <th x-text="data.ticketCosts.totals && data.ticketCosts.totals.cost_if_opus_only_usd"></th>
+                    <th x-text="data.ticketCosts.totals && data.ticketCosts.totals.cost_if_sonnet_only_usd"></th>
+                    <th
+                      x-text="data.ticketCosts.totals && (data.ticketCosts.totals.leverage_vs_opus_x == null ? '–' : data.ticketCosts.totals.leverage_vs_opus_x.toFixed(1) + '×')"
+                    ></th>
+                    <th
+                      x-text="data.ticketCosts.totals && (data.ticketCosts.totals.leverage_vs_sonnet_x == null ? '–' : data.ticketCosts.totals.leverage_vs_sonnet_x.toFixed(1) + '×')"
+                    ></th>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </template>
+        </section>
+      </template>
+      <template x-if="route === '/readiness'">
+        <section>
+          <h2>Production readiness</h2>
+          <p class="meta">
+            Cross-over report, install state, and ticket-cost preview (plan M). Uses the same date window as other views when set.
+          </p>
+          <div class="filters">
+            <label>From <input type="date" x-model="filters.from" /></label>
+            <label>To <input type="date" x-model="filters.to" /></label>
+            <label>Row limit
+              <input type="number" min="1" max="100" x-model.number="filters.readinessLimit" />
+            </label>
+            <button type="button" @click="refresh()">Apply</button>
+          </div>
+          <template x-if="data.readiness">
+            <div>
+              <p class="meta" x-show="data.readiness.last_updated_at">
+                Updated <span x-text="data.readiness.last_updated_at"></span>
+              </p>
+              <h3>Cross-over benchmark</h3>
+              <p class="meta" x-show="data.readiness.cross_over && data.readiness.cross_over.resolved_path">
+                <code x-text="data.readiness.cross_over.resolved_path"></code>
+              </p>
+              <p class="banner warn" x-show="data.readiness.cross_over && !data.readiness.cross_over.markdown">
+                No <code>docs/evidence/cross-over-report.md</code> found (run <code>pnpm bench:cross-over</code> from the plugin).
+              </p>
+              <pre class="plan" x-show="data.readiness.cross_over && data.readiness.cross_over.markdown" x-text="data.readiness.cross_over.markdown"></pre>
+              <h3>Install state</h3>
+              <template x-if="data.readiness.install_state && data.readiness.install_state.kind === 'absent'">
+                <p class="banner">No <code>.paradius-install-state.json</code> in this workspace.</p>
+              </template>
+              <template x-if="data.readiness.install_state && data.readiness.install_state.kind === 'corrupt'">
+                <p class="banner warn" x-text="'Corrupt install state: ' + data.readiness.install_state.error"></p>
+              </template>
+              <template x-if="data.readiness.install_state && data.readiness.install_state.kind === 'present'">
+                <pre class="plan" x-text="JSON.stringify(data.readiness.install_state.data, null, 2)"></pre>
+              </template>
+              <h3>Ticket cost preview</h3>
+              <p class="meta">
+                Showing <span x-text="data.readiness.ticket_cost_preview.rows.length"></span> of
+                <span x-text="data.readiness.ticket_cost_preview.total_rows"></span> (limit
+                <span x-text="data.readiness.ticket_cost_preview.limit"></span>)
+              </p>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Session</th>
+                    <th>Subtasks</th>
+                    <th>Est. manual $</th>
+                    <th>Actual $</th>
+                    <th>Savings $</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <template x-for="row in data.readiness.ticket_cost_preview.rows" :key="row.session_id">
+                    <tr>
+                      <td x-text="row.session_id"></td>
+                      <td x-text="row.subtasks_count"></td>
+                      <td x-text="row.estimated_manual_cost_usd"></td>
+                      <td x-text="row.actual_paradius_cost_usd"></td>
+                      <td
+                        x-text="row.savings_per_ticket_usd"
+                        :style="row.savings_per_ticket_usd < 0 ? 'color:#f87171' : ''"
+                      ></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+          </template>
+        </section>
+      </template>
       <template x-if="route === '/truncations'">
         <section>
           <h2>Truncations</h2>
@@ -415,9 +596,12 @@
             overview: null,
             sessions: null,
             detail: null,
+            detailFlat: [],
             roles: null,
             hooks: null,
             truncs: null,
+            ticketCosts: null,
+            readiness: null,
           },
           filters: {
             from: "",
@@ -426,11 +610,30 @@
             profile: "",
             limit: 50,
             offset: 0,
+            readinessLimit: 20,
           },
           init() {
-            this.route = window.location.hash.slice(1) || "/";
+            const parseHash = () => {
+              const raw = window.location.hash.replace(/^#/, "");
+              let path = "/";
+              let search = "";
+              if (raw.startsWith("/")) {
+                const q = raw.indexOf("?");
+                path = (q >= 0 ? raw.slice(0, q) : raw) || "/";
+                search = q >= 0 ? raw.slice(q + 1) : "";
+              } else {
+                search = raw;
+              }
+              const params = new URLSearchParams(search);
+              const pf = params.get("from");
+              const pt = params.get("to");
+              if (pf) this.filters.from = pf.length <= 10 ? pf : pf.slice(0, 10);
+              if (pt) this.filters.to = pt.length <= 10 ? pt : pt.slice(0, 10);
+              this.route = path;
+            };
+            parseHash();
             window.addEventListener("hashchange", () => {
-              this.route = window.location.hash.slice(1) || "/";
+              parseHash();
               this.refresh();
             });
             document.addEventListener("visibilitychange", () => this.setupPolling());
@@ -442,6 +645,25 @@
             if (document.visibilityState === "hidden") return;
             this._timer = setInterval(() => this.refresh(), 5000);
           },
+          getBearer() {
+            const raw = window.location.hash.replace(/^#/, "");
+            let search = "";
+            if (raw.startsWith("/")) {
+              const q = raw.indexOf("?");
+              search = q >= 0 ? raw.slice(q + 1) : "";
+            } else {
+              search = raw;
+            }
+            const params = new URLSearchParams(search);
+            return params.get("token") || window.PARADIUS_BEARER || "";
+          },
+          qsDate() {
+            const p = new URLSearchParams();
+            if (this.filters.from) p.set("from", this.filters.from);
+            if (this.filters.to) p.set("to", this.filters.to);
+            const s = p.toString();
+            return s ? "?" + s : "";
+          },
           qs() {
             const p = new URLSearchParams();
             if (this.filters.from) p.set("from", this.filters.from);
@@ -452,10 +674,25 @@
             p.set("offset", String(this.filters.offset));
             return p.toString();
           },
+          async apiFetch(path) {
+            const bearer = this.getBearer();
+            return fetch(path, { headers: { Authorization: "Bearer " + bearer } });
+          },
           async fetchJson(url) {
-            const r = await fetch(url);
+            const r = await this.apiFetch(url);
             if (!r.ok) return null;
             return r.json();
+          },
+          flattenTree(nodes, depth) {
+            const out = [];
+            const walk = (arr, d) => {
+              for (const n of arr || []) {
+                out.push({ ...n, depth: d });
+                if (n.children && n.children.length) walk(n.children, d + 1);
+              }
+            };
+            walk(nodes, depth);
+            return out;
           },
           destroyCharts() {
             for (const c of this._charts) {
@@ -541,42 +778,36 @@
               }
             }
           },
-          renderNode(n) {
-            let h =
-              "<strong>" +
-              n.dispatchId.slice(0, 8) +
-              "</strong> · " +
-              n.role +
-              " · " +
-              n.tier +
-              " · " +
-              n.durationMs +
-              "ms · tok " +
-              n.tokensOut +
-              " · " +
-              n.status;
-            if (n.children && n.children.length) {
-              h += "<ul class=\"tree\">";
-              for (const c of n.children) {
-                h += "<li>" + this.renderNode(c) + "</li>";
-              }
-              h += "</ul>";
-            }
-            return h;
-          },
           async refresh() {
-            if (this.route === "/") this.data.overview = await this.fetchJson("/api/overview");
+            if (this.route === "/")
+              this.data.overview = await this.fetchJson("/api/overview" + this.qsDate());
             else if (this.route === "/sessions")
               this.data.sessions = await this.fetchJson("/api/sessions?" + this.qs());
             else if (this.route.startsWith("/sessions/")) {
               const id = this.route.slice("/sessions/".length);
-              this.data.detail = await this.fetchJson("/api/sessions/" + encodeURIComponent(id));
+              const body = await this.fetchJson("/api/sessions/" + encodeURIComponent(id));
+              if (body && body.session) {
+                this.data.detail = body.session;
+                this.data.detailFlat = this.flattenTree(body.session.tree || [], 0);
+              } else {
+                this.data.detail = null;
+                this.data.detailFlat = [];
+              }
             } else if (this.route === "/roles")
               this.data.roles = await this.fetchJson("/api/roles/stats?" + this.qs());
             else if (this.route === "/hooks")
               this.data.hooks = await this.fetchJson("/api/hooks/stats?" + this.qs());
             else if (this.route === "/truncations")
               this.data.truncs = await this.fetchJson("/api/truncations?" + this.qs());
+            else if (this.route === "/ticket-cost")
+              this.data.ticketCosts = await this.fetchJson("/api/ticket-costs?" + this.qs());
+            else if (this.route === "/readiness") {
+              const p = new URLSearchParams();
+              if (this.filters.from) p.set("from", this.filters.from);
+              if (this.filters.to) p.set("to", this.filters.to);
+              p.set("limit", String(this.filters.readinessLimit ?? 20));
+              this.data.readiness = await this.fetchJson("/api/production-readiness?" + p.toString());
+            }
             this.$nextTick(() => this.renderCharts());
           },
         };

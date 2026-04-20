@@ -2,8 +2,11 @@ import type { RoleConfig } from "./schema.js";
 
 /**
  * Source of truth for role configurations. Pure data; no runtime behavior.
- * Validated against {@link RoleConfig} at import time by {@link ./roles.ts}.
+ * Validated against {@link RoleConfig} at import time by {@link ./index.ts}.
  * Edit here to change capabilities, models, or add new roles.
+ *
+ * Reviewer variants (`flutter-code-reviewer`, `objective-reviewer`, `kotlin-spring-code-reviewer`)
+ * are merged into `code-reviewer` at dispatch time — see {@link ./resolver.ts}.
  */
 export const ROLES_TABLE: Record<string, RoleConfig> = {
   explore: {
@@ -29,16 +32,7 @@ export const ROLES_TABLE: Record<string, RoleConfig> = {
     model: "COMPOSER",
     mcps: [],
     sandbox: "enabled",
-    rules: ["core", "flutter?", "simpl?"],
-    default_intent: "read",
-    permission_policy: "strict-read-only",
-  },
-  "objective-reviewer": {
-    tier: "executor",
-    model: "COMPOSER",
-    mcps: [],
-    sandbox: "enabled",
-    rules: ["core", "flutter?"],
+    rules: ["core"],
     default_intent: "read",
     permission_policy: "strict-read-only",
   },
@@ -71,17 +65,6 @@ export const ROLES_TABLE: Record<string, RoleConfig> = {
     permission_policy: "strict-read-only",
   },
 
-  outlier: {
-    tier: "executor",
-    model: "SONNET",
-    mcps: ["context7"],
-    sandbox: "enabled",
-    rules: ["core"],
-    default_intent: "read",
-    permission_policy: "strict-read-only",
-    knowledge_docs: "assets/docs/paradius/design-patterns/*.md",
-  },
-
   "perspective-architect": {
     tier: "executor",
     model: "SONNET",
@@ -89,7 +72,6 @@ export const ROLES_TABLE: Record<string, RoleConfig> = {
     sandbox: "enabled",
     rules: ["core", "flutter?", "simpl?"],
     default_intent: "ambiguous",
-    max_dispatches_per_session: 20,
   },
   implementer: {
     tier: "executor",
@@ -98,7 +80,6 @@ export const ROLES_TABLE: Record<string, RoleConfig> = {
     sandbox: "disabled",
     rules: ["core", "flutter?", "simpl?"],
     default_intent: "modify",
-    max_dispatches_per_session: 20,
   },
   enforcer: {
     tier: "executor",
@@ -124,16 +105,6 @@ export const ROLES_TABLE: Record<string, RoleConfig> = {
     sandbox: "disabled",
     rules: ["core", "flutter", "simpl?"],
     default_intent: "modify",
-    max_dispatches_per_session: 20,
-  },
-  "flutter-code-reviewer": {
-    tier: "executor",
-    model: "COMPOSER",
-    mcps: [],
-    sandbox: "enabled",
-    rules: ["core", "flutter", "simpl?"],
-    default_intent: "read",
-    permission_policy: "strict-read-only",
   },
   "flutter-test-writer": {
     tier: "executor",
@@ -155,21 +126,10 @@ export const ROLES_TABLE: Record<string, RoleConfig> = {
   "kotlin-spring-app-builder": {
     tier: "executor",
     model: "SONNET",
-    mcps: ["context7", "paradius?"],
+    mcps: ["context7"],
     sandbox: "disabled",
     rules: ["core", "kotlin", "spring", "simpl-spring?"],
     default_intent: "modify",
-    max_dispatches_per_session: 20,
-    knowledge_docs: "assets/docs/paradius/kotlin-spring/*.md",
-  },
-  "kotlin-spring-code-reviewer": {
-    tier: "executor",
-    model: "COMPOSER",
-    mcps: [],
-    sandbox: "enabled",
-    rules: ["core", "kotlin", "spring", "simpl-spring?"],
-    default_intent: "read",
-    permission_policy: "strict-read-only",
     knowledge_docs: "assets/docs/paradius/kotlin-spring/*.md",
   },
   "kotlin-spring-test-writer": {
@@ -189,6 +149,7 @@ export const ROLES_TABLE: Record<string, RoleConfig> = {
     rules: ["core", "kotlin", "spring", "simpl-spring?"],
     default_intent: "modify",
     knowledge_docs: "assets/docs/paradius/kotlin-spring/release-and-versioning.md",
+    release_scope: "customer",
   },
 
   "plugin-architect": {
@@ -222,5 +183,6 @@ export const ROLES_TABLE: Record<string, RoleConfig> = {
     knowledge_docs: "assets/docs/internals/*",
     git_scope: "full",
     dev_repo_only: true,
+    release_scope: "dev",
   },
 };

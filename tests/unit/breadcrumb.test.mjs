@@ -11,9 +11,12 @@ describe("session-state", () => {
     assert.equal(resolveSessionId({ PARADIUS_SESSION_ID: "abc" }), "abc");
   });
 
-  it("generates uuid when env is missing", () => {
+  it("falls back to 'unknown' sentinel when env is missing", () => {
+    // Behavior change (P1 fix): resolveSessionId no longer mints a fresh UUID
+    // on missing env — both hook and dispatcher must resolve to "unknown" so
+    // budget caps are shared.
     const id = resolveSessionId({});
-    assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+    assert.equal(id, "unknown");
   });
 });
 

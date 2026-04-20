@@ -3,7 +3,7 @@
  */
 export function nestedOpusDenyForModelId(modelId: string): string | null {
   if (/opus/i.test(modelId)) {
-    return "NO-Opus-nested: solo Main (Gabriel) puede ser Opus. Nested dispatch debe usar SONNET o COMPOSER.";
+    return "NO_OPUS_NESTED: Opus is reserved for the Main session. Nested dispatches must use SONNET or COMPOSER.";
   }
   return null;
 }

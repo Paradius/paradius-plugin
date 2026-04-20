@@ -2,15 +2,48 @@ import { createReadStream } from "node:fs";
 import { access, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { type Readable, Transform } from "node:stream";
 import { createGunzip } from "node:zlib";
 
-import { getBudgetPath } from "../config/budget.js";
+import { BudgetStateSchema, getBudgetPath } from "../config/budget.js";
 import { resolveRole } from "../config/roles/index.js";
+import type { DateWindow } from "../dashboard/query-window.js";
+import { dispatchCostUsd, inferModelKey, ticketLeverage, ticketSavings } from "./cost-calc.js";
+import { type CostConfig, modelPricesForCalc, readCostConfig } from "./cost-config.js";
+import { MAX_NDJSON_LINE_BYTES, truncateNdjsonLine } from "./ndjson-truncate.js";
+
+export { MAX_NDJSON_LINE_BYTES };
 
 export interface ParadiusNdjsonRow {
-  ts: string;
+  ts?: string;
+  timestamp?: string;
   event: string;
   [key: string]: unknown;
+}
+
+export const MAX_GUNZIP_INFLATED_BYTES = 32 * 1024 * 1024;
+
+export function rowTsString(row: ParadiusNdjsonRow): string {
+  if (typeof row.ts === "string" && row.ts) return row.ts;
+  if (typeof row.timestamp === "string" && row.timestamp) return row.timestamp;
+  return "";
+}
+
+export function rowTimeMs(row: ParadiusNdjsonRow): number {
+  const t = rowTsString(row);
+  if (!t) return Number.NaN;
+  const ms = Date.parse(t);
+  return Number.isFinite(ms) ? ms : Number.NaN;
+}
+
+function byteLengthUtf8(s: string): number {
+  return Buffer.byteLength(s, "utf8");
+}
+
+export function inTimeWindow(ms: number, w?: DateWindow): boolean {
+  if (!w) return true;
+  if (!Number.isFinite(ms)) return false;
+  return ms >= w.fromMs && ms <= w.toMs;
 }
 
 function logsDir(cwd: string): string {
@@ -45,14 +78,34 @@ async function* iterateNdjsonFile(
   gzip: boolean,
 ): AsyncGenerator<ParadiusNdjsonRow, void, undefined> {
   const stream = createReadStream(path);
-  const input = gzip ? stream.pipe(createGunzip()) : stream;
+  let input: Readable;
+  if (gzip) {
+    const gunz = createGunzip();
+    let inflated = 0;
+    const limiter = new Transform({
+      transform(chunk: Buffer | string, enc, cb) {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, enc);
+        inflated += buf.length;
+        if (inflated > MAX_GUNZIP_INFLATED_BYTES) {
+          cb(new Error("gzip_inflated_cap"));
+          return;
+        }
+        cb(null, buf);
+      },
+    });
+    stream.pipe(gunz).pipe(limiter);
+    input = limiter;
+  } else {
+    input = stream;
+  }
   const rl = createInterface({ input, crlfDelay: Number.POSITIVE_INFINITY });
   try {
     for await (const line of rl) {
       const t = line.trim();
       if (!t) continue;
+      const normalized = byteLengthUtf8(t) > MAX_NDJSON_LINE_BYTES ? truncateNdjsonLine(t) : t;
       try {
-        yield JSON.parse(t) as ParadiusNdjsonRow;
+        yield JSON.parse(normalized) as ParadiusNdjsonRow;
       } catch {
         /* skip bad line */
       }
@@ -65,15 +118,20 @@ async function* iterateNdjsonFile(
 /** All log rows in chronological order (oldest first). */
 export async function* iterateAllNdjson(
   cwd: string,
+  opts?: { dateWindow?: DateWindow },
 ): AsyncGenerator<ParadiusNdjsonRow, void, undefined> {
   const sources = await listNdjsonSources(cwd);
   for (const s of sources) {
     try {
       for await (const row of iterateNdjsonFile(s.path, s.gzip)) {
+        if (opts?.dateWindow) {
+          const ms = rowTimeMs(row);
+          if (!inTimeWindow(ms, opts.dateWindow)) continue;
+        }
         yield row;
       }
     } catch {
-      /* missing file */
+      /* missing file or gzip cap */
     }
   }
 }
@@ -154,10 +212,11 @@ export async function buildSessionSummary(
   for await (const row of iterateAllNdjson(cwd)) {
     if (row.sessionId !== sessionId) continue;
     found = true;
-    if (!summary.lastTs || (row.ts && row.ts > summary.lastTs)) summary.lastTs = row.ts as string;
+    const rts = rowTsString(row);
+    if (!summary.lastTs || (rts && rts > summary.lastTs)) summary.lastTs = rts;
     if (row.event === "hook.sessionStart") {
       summary.profile = row.profile as string | undefined;
-      summary.started = row.ts as string;
+      summary.started = rts;
     }
     if (row.event === "mcp.dispatch.start") {
       summary.dispatchStarts += 1;
@@ -387,6 +446,17 @@ function inDateRange(ts: string, from?: string, to?: string): boolean {
   return true;
 }
 
+function eventInQuery(
+  ts: string,
+  opts?: { dateWindow?: DateWindow; from?: string; to?: string },
+): boolean {
+  if (opts?.dateWindow) {
+    const ms = Date.parse(ts);
+    return inTimeWindow(ms, opts.dateWindow);
+  }
+  return inDateRange(ts, opts?.from, opts?.to);
+}
+
 async function pathExists(path: string): Promise<boolean> {
   try {
     await access(path);
@@ -428,6 +498,8 @@ export interface SessionListItem {
 }
 
 export interface ListSessionsOpts {
+  /** Preferred: UTC ms window for `started` (session list). */
+  dateWindow?: DateWindow;
   from?: string;
   to?: string;
   status?: "done" | "running" | "disrupted";
@@ -481,7 +553,7 @@ export async function listSessions(
       };
       aggs.set(sid, a);
     }
-    const ts = String(row.ts ?? "");
+    const ts = rowTsString(row);
     if (ts && (!a.lastTs || ts > a.lastTs)) a.lastTs = ts;
     if (row.event === "hook.sessionStart") {
       a.profile = row.profile as string | undefined;
@@ -506,7 +578,10 @@ export async function listSessions(
     const hasPlan = await sessionHasPlanFile(cwd, a.sessionId);
     const finalStatus = computeSessionStatus(a, hasDone, nowMs);
     const started = a.started;
-    if (opts?.from || opts?.to) {
+    if (opts?.dateWindow) {
+      const sm = started ? Date.parse(started) : Number.NaN;
+      if (!Number.isFinite(sm) || !inTimeWindow(sm, opts.dateWindow)) continue;
+    } else if (opts?.from || opts?.to) {
       if (!started || !inDateRange(started, opts.from, opts.to)) continue;
     }
     if (opts?.profile && a.profile !== opts.profile) continue;
@@ -680,7 +755,7 @@ export interface RoleStats {
 
 export async function rolesStats(
   cwd: string,
-  opts?: { from?: string; to?: string },
+  opts?: { from?: string; to?: string; dateWindow?: DateWindow },
 ): Promise<RoleStats[]> {
   const starts = new Map<string, { role: string; model?: string; ts: string }>();
   type EndAgg = {
@@ -698,14 +773,14 @@ export async function rolesStats(
       starts.set(String(row.dispatchId), {
         role: String(row.role ?? "unknown"),
         model: row.model != null ? String(row.model) : undefined,
-        ts: String(row.ts ?? ""),
+        ts: rowTsString(row),
       });
     }
     if (row.event === "mcp.dispatch.end" && row.dispatchId) {
       const id = String(row.dispatchId);
       const st = String(row.status ?? "");
-      const ts = String(row.ts ?? "");
-      if (!inDateRange(ts, opts?.from, opts?.to)) continue;
+      const ts = rowTsString(row);
+      if (!eventInQuery(ts, opts)) continue;
       const meta = starts.get(id);
       const role = meta?.role ?? String(row.role ?? "unknown");
       const model = meta?.model ?? (row.model != null ? String(row.model) : "unknown");
@@ -770,7 +845,7 @@ export interface HookStat {
 
 export async function hookStats(
   cwd: string,
-  opts?: { from?: string; to?: string; sampleLimit?: number },
+  opts?: { from?: string; to?: string; sampleLimit?: number; dateWindow?: DateWindow },
 ): Promise<HookStat[]> {
   const sampleLimit = opts?.sampleLimit ?? 5;
   const keyTo = new Map<
@@ -781,8 +856,8 @@ export async function hookStats(
     const ev = String(row.event ?? "");
     if (!ev.startsWith("hook.")) continue;
     if (row.decision == null || row.decision === "") continue;
-    const ts = String(row.ts ?? "");
-    if (!inDateRange(ts, opts?.from, opts?.to)) continue;
+    const ts = rowTsString(row);
+    if (!eventInQuery(ts, opts)) continue;
     const decision = String(row.decision);
     const key = `${ev}\0${decision}`;
     let e = keyTo.get(key);
@@ -817,7 +892,7 @@ export interface TruncationItem {
 
 export async function truncations(
   cwd: string,
-  opts?: { from?: string; to?: string; limit?: number },
+  opts?: { from?: string; to?: string; limit?: number; dateWindow?: DateWindow },
 ): Promise<TruncationItem[]> {
   const limit = opts?.limit ?? 100;
   const starts = new Map<string, { role: string; tier?: string; sessionId?: string }>();
@@ -832,8 +907,8 @@ export async function truncations(
     }
     if (row.event === "mcp.dispatch.end" && row.dispatchId && row.status === "trunc") {
       const id = String(row.dispatchId);
-      const ts = String(row.ts ?? "");
-      if (!inDateRange(ts, opts?.from, opts?.to)) continue;
+      const ts = rowTsString(row);
+      if (!eventInQuery(ts, opts)) continue;
       const m = starts.get(id);
       items.push({
         dispatchId: id,
@@ -856,9 +931,18 @@ export interface OverviewKpis {
   topRoles: Array<{ role: string; count: number }>;
   topModels: Array<{ model: string; count: number }>;
   last7Days: Array<{ day: string; dispatches: number }>;
+  /** Same as totals.dispatches; alias for API consumers. */
+  dispatch_count: number;
+  retained_window_days: number;
+  partial_data: boolean;
+  top_roles: { window: string; items: Array<{ role: string; count: number }> };
+  top_models: { window: string; items: Array<{ model: string; count: number }> };
 }
 
-export async function overviewKpis(cwd: string): Promise<OverviewKpis> {
+export async function overviewKpis(
+  cwd: string,
+  opts?: { dateWindow?: DateWindow },
+): Promise<OverviewKpis> {
   const todayUtc = new Date().toISOString().slice(0, 10);
   const sessions = new Set<string>();
   let dispatches = 0;
@@ -869,9 +953,15 @@ export async function overviewKpis(cwd: string): Promise<OverviewKpis> {
   const roleCounts = new Map<string, number>();
   const modelCounts = new Map<string, number>();
   const dayDispatches = new Map<string, number>();
+  let earliestLogMs = Number.POSITIVE_INFINITY;
 
+  const w = opts?.dateWindow;
   for await (const row of iterateAllNdjson(cwd)) {
-    const ts = String(row.ts ?? "");
+    const ms = rowTimeMs(row);
+    if (Number.isFinite(ms)) earliestLogMs = Math.min(earliestLogMs, ms);
+    if (w && !inTimeWindow(ms, w)) continue;
+
+    const ts = rowTsString(row);
     const day = ts.slice(0, 10);
     if (typeof row.sessionId === "string") sessions.add(row.sessionId);
     if (row.event === "mcp.dispatch.start") {
@@ -913,6 +1003,13 @@ export async function overviewKpis(cwd: string): Promise<OverviewKpis> {
     last7Days.push({ day: key, dispatches: dayDispatches.get(key) ?? 0 });
   }
 
+  const dataStartMs = Number.isFinite(earliestLogMs) ? earliestLogMs : Date.now();
+  const partial_data = Boolean(w && w.fromMs < dataStartMs);
+  const spanMs = Date.now() - (Number.isFinite(earliestLogMs) ? earliestLogMs : Date.now());
+  const retained_window_days = Math.max(0, Math.ceil(spanMs / 86_400_000));
+
+  const windowLabel = w ? "(selected window)" : "(all-time retained)";
+
   return {
     totals: { sessions: sessions.size, dispatches, tokensOut },
     today: {
@@ -923,5 +1020,180 @@ export async function overviewKpis(cwd: string): Promise<OverviewKpis> {
     topRoles,
     topModels,
     last7Days,
+    dispatch_count: dispatches,
+    retained_window_days,
+    partial_data,
+    top_roles: { window: windowLabel, items: topRoles },
+    top_models: { window: windowLabel, items: topModels },
+  };
+}
+
+export interface TicketCostRow {
+  session_id: string;
+  started_at: string;
+  ended_at?: string;
+  subtasks_count: number;
+  dispatch_count: number;
+  dispatch_costs_usd: number;
+  estimated_manual_cost_usd: number;
+  actual_paradius_cost_usd: number;
+  savings_per_ticket_usd: number;
+  /**
+   * Token-based baseline: what this exact ticket would have cost if every
+   * dispatch had been routed to Opus (same tokens, Opus prices).
+   */
+  cost_if_opus_only_usd: number;
+  /** Same as above, but priced at Sonnet rates. */
+  cost_if_sonnet_only_usd: number;
+  /**
+   * `cost_if_opus_only_usd / actual_paradius_cost_usd`, rounded to 1 decimal.
+   * `null` when actual cost is 0 (see {@link ticketLeverage}).
+   */
+  leverage_vs_opus_x: number | null;
+  leverage_vs_sonnet_x: number | null;
+}
+
+export interface TicketCostTotals {
+  dispatch_count: number;
+  actual_paradius_cost_usd: number;
+  estimated_manual_cost_usd: number;
+  savings_per_ticket_usd: number;
+  cost_if_opus_only_usd: number;
+  cost_if_sonnet_only_usd: number;
+  leverage_vs_opus_x: number | null;
+  leverage_vs_sonnet_x: number | null;
+}
+
+export async function ticketCosts(
+  cwd: string,
+  opts: { dateWindow?: DateWindow } = {},
+): Promise<{ rows: TicketCostRow[]; totals: TicketCostTotals; config: CostConfig }> {
+  const config = await readCostConfig(cwd);
+  const prices = modelPricesForCalc(config);
+  const budgetDir = join(cwd, ".cursor-session", "budget");
+  let files: string[] = [];
+  try {
+    files = (await readdir(budgetDir)).filter((f) => f.endsWith(".json"));
+  } catch {
+    return { rows: [], totals: emptyTicketCostTotals(), config };
+  }
+  const rows: TicketCostRow[] = [];
+  const w = opts.dateWindow;
+  for (const f of files) {
+    let raw: string;
+    try {
+      raw = await readFile(join(budgetDir, f), "utf8");
+    } catch {
+      continue;
+    }
+    let parsed: ReturnType<typeof BudgetStateSchema.safeParse>;
+    try {
+      parsed = BudgetStateSchema.safeParse(JSON.parse(raw));
+    } catch {
+      continue;
+    }
+    if (!parsed.success) continue;
+    const st = parsed.data;
+    const sid = st.session_id;
+    let dispatchCosts = 0;
+    const leverageTokens: { input: number; output: number; cacheRead: number }[] = [];
+    for (const d of st.dispatches) {
+      if (d.status !== "ok" && d.status !== "trunc") continue;
+      const mk = inferModelKey(d.model);
+      const cache = d.cache_read ?? 0;
+      const tokens = {
+        input: d.tokens_in,
+        output: d.tokens_out,
+        cacheRead: cache,
+      };
+      dispatchCosts += dispatchCostUsd(mk, tokens, prices);
+      leverageTokens.push(tokens);
+    }
+    const subtasks = st.active_plan?.subtasks?.length ?? 0;
+    const ended = [...st.dispatches]
+      .map((x) => x.ended_at)
+      .sort()
+      .pop();
+    const started = st.started_at;
+    const endedMs = ended ? Date.parse(ended) : Number.NaN;
+    const startedMs = Date.parse(started);
+    if (w) {
+      const anchor = Number.isFinite(endedMs) ? endedMs : startedMs;
+      if (!Number.isFinite(anchor) || !inTimeWindow(anchor, w)) continue;
+    }
+    const tSave = ticketSavings({
+      subtasksCount: subtasks,
+      dispatchCostsUsd: dispatchCosts,
+      humanHoursPerSubtask: config.human_hours_per_subtask,
+      humanRateUsdPerHour: config.human_rate_usd_per_hour,
+    });
+    const tLev = ticketLeverage(leverageTokens, tSave.actual_paradius_cost_usd, prices);
+    rows.push({
+      session_id: sid,
+      started_at: started,
+      ended_at: ended,
+      subtasks_count: subtasks,
+      dispatch_count: st.dispatches.length,
+      dispatch_costs_usd: tSave.actual_paradius_cost_usd,
+      estimated_manual_cost_usd: tSave.estimated_manual_cost_usd,
+      actual_paradius_cost_usd: tSave.actual_paradius_cost_usd,
+      savings_per_ticket_usd: tSave.savings_per_ticket_usd,
+      cost_if_opus_only_usd: tLev.costIfOpusOnlyUsd,
+      cost_if_sonnet_only_usd: tLev.costIfSonnetOnlyUsd,
+      leverage_vs_opus_x: tLev.leverageVsOpusX,
+      leverage_vs_sonnet_x: tLev.leverageVsSonnetX,
+    });
+  }
+  rows.sort((a, b) => b.started_at.localeCompare(a.started_at));
+  const totals = computeTicketCostTotals(rows);
+  return { rows, totals, config };
+}
+
+function emptyTicketCostTotals(): TicketCostTotals {
+  return {
+    dispatch_count: 0,
+    actual_paradius_cost_usd: 0,
+    estimated_manual_cost_usd: 0,
+    savings_per_ticket_usd: 0,
+    cost_if_opus_only_usd: 0,
+    cost_if_sonnet_only_usd: 0,
+    leverage_vs_opus_x: null,
+    leverage_vs_sonnet_x: null,
+  };
+}
+
+function roundCents(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+function roundLeverage(n: number): number {
+  return Math.round(n * 10) / 10;
+}
+
+function computeTicketCostTotals(rows: ReadonlyArray<TicketCostRow>): TicketCostTotals {
+  if (rows.length === 0) return emptyTicketCostTotals();
+  let dispatch = 0;
+  let actual = 0;
+  let manual = 0;
+  let savings = 0;
+  let opus = 0;
+  let sonnet = 0;
+  for (const r of rows) {
+    dispatch += r.dispatch_count;
+    actual += r.actual_paradius_cost_usd;
+    manual += r.estimated_manual_cost_usd;
+    savings += r.savings_per_ticket_usd;
+    opus += r.cost_if_opus_only_usd;
+    sonnet += r.cost_if_sonnet_only_usd;
+  }
+  return {
+    dispatch_count: dispatch,
+    actual_paradius_cost_usd: roundCents(actual),
+    estimated_manual_cost_usd: roundCents(manual),
+    savings_per_ticket_usd: roundCents(savings),
+    cost_if_opus_only_usd: roundCents(opus),
+    cost_if_sonnet_only_usd: roundCents(sonnet),
+    leverage_vs_opus_x: actual > 0 ? roundLeverage(opus / actual) : null,
+    leverage_vs_sonnet_x: actual > 0 ? roundLeverage(sonnet / actual) : null,
   };
 }

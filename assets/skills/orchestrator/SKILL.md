@@ -1,6 +1,6 @@
 ---
 name: "orchestrator"
-description: "Use after brainstorming Gate 1 classifies a request, BEFORE any subagent dispatch. Decides the routing: which skills chain together, which roles get dispatched, and in what order. Main chat does NOT pick routing ad-hoc."
+description: "Use after Gate 1 classifies work; chooses skill chains and dispatch order before executors."
 ---
 
 # Orchestrator
@@ -78,7 +78,7 @@ The routing plan is surfaced to main chat as the content of `brainstorming` Gate
 ### Pattern 1 — "Implement feature X"
 
 1. Skills: `brainstorming` (already fired Gate 1) → `writing-plans` → `test-driven-development` → `executing-plans` → `review-gates` → `verification-before-completion`.
-2. Roles: `explore` (1× for context) → `perspective-architect` or `implementer` (per subtask) → `verifier` or `objective-reviewer` (Gate A) → `code-reviewer` (Gate B).
+2. Roles: `explore` (1× for context) → `perspective-architect` or `implementer` (per subtask) → `verifier` (Gate A) → `code-reviewer` (Gate B).
 3. Evidence: RED/GREEN per subtask; full-suite after each GREEN; review outputs captured.
 
 ### Pattern 2 — "Fix bug X"
@@ -114,6 +114,33 @@ The routing plan is surfaced to main chat as the content of `brainstorming` Gate
 | "Main chat can combine brainstorming + planning in one step" | FORBIDDEN. Each skill has its own output and gate. |
 | "One role can do everything" | Usually wrong. Split by concern: explore / implement / verify / review. |
 | "We can re-use the Flutter pattern for Kotlin work" | Apply Pattern 1 but substitute role names and rule profiles. |
+
+## Fast-exit criteria
+
+Score the request against these five criteria (1 point each):
+
+1. **Explicit output artifact**: the request names a file, PR, class, or literal code fragment.
+2. **Measurable success criterion**: the request says "tests pass", "renders correctly", "returns X", or similar.
+3. **No open design decision**: the request does not imply a trade-off (e.g. library choice, data model shape).
+4. **One-file-or-one-module scope**: the change fits in one file or one tight module.
+5. **No cross-cutting concern**: the change does not cross auth, migrations, release process, or schema boundaries.
+
+If the score is **≥ 4/5**: Gate 1 may use **at most one** `AskQuestion` (confirm or clarify one gap), then emit `exit: fast-exit` and set `context.brainstorm_score = "fast"`. If **2–3/5**, ask only for the missing criterion(s). If **≤ 1/5**, run the full Gate 1 dialogue.
+
+This does **not** skip `orchestrator`. Fast-exit only informs routing; Gate 2 (plan approval before executor dispatch) still applies unless policy in `orchestrator` explicitly compresses it for the matched route.
+
+## Route: `trivial-well-specified`
+
+Precondition: `brainstorming` emitted `exit: fast-exit` (`context.brainstorm_score = "fast"`) **and** the work is **one** implementation dispatch (no dedicated test-writer leg, no separate review dispatches required by policy).
+
+**Coordination shortcut (not a safety bypass):**
+
+1. Omit the default chain `writing-plans` → `test-driven-development` → `executing-plans` → `review-gates` for this route only.
+2. Dispatch **one** `implementer` via `paradius_dispatch({ role: "implementer", ... })` with a tight scope in the prompt body.
+3. Main chat verifies the diff (e.g. `diff --stat` + spot-check).
+4. Call `paradius_session_complete` with an outcome the session policy allows when the user confirms.
+
+Shell policy, fail-closed hooks, and any **code** gate for `session_complete` still apply. If scope grows mid-flight, re-invoke `orchestrator` and fall back to Pattern 1 (`writing-plans` → `test-driven-development` → `executing-plans` → `review-gates` → `verification-before-completion`).
 
 ## Integration
 

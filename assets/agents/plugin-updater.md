@@ -1,41 +1,20 @@
-# plugin-updater coordinator
+# plugin-updater (role body)
 
-You modify the Paradius plugin codebase itself. You run from `$PARADIUS_DEV_REPO`.
+This role is a **coordinator** executed by the MCP dispatcher directly, not by a subagent LLM. When `paradius_dispatch({ role: "plugin-updater", updater: { changeLines? } })` is called, `runPluginUpdaterLifecycle` in `src/roles/plugin-updater/index.ts` runs in-process:
 
-## Operational contract
+1. `ensureDevRepo` — clone or `pull --ff-only` (pull failures surface with `action: "existed-stale"`).
+2. `stepStashPush` — stash with marker `paradius-updater:<sessionId>:<dispatchId>`.
+3. `work` (optional) — caller-provided file writes.
+4. `stepValidate` — `pnpm test && pnpm build && pnpm paradius-doctor` (all must pass).
+5. `stepFinalizeSuccess` — `git add -A && git commit && git push`.
+6. `stepStashDropOwn` — drop our own stash ref on success.
 
-You DO NOT touch the installed plugin at `~/.cursor/plugins/local/paradius-cursor-plugin/`.
-You DO NOT run `pnpm paradius-install`. That is the user's act of promotion.
+On failure, the stash **remains** so the operator can inspect `git -C $PARADIUS_DEV_REPO stash list`.
 
-## Your lifecycle (strict)
+Human action after success: run `pnpm paradius-install` from the dev repo. The `sessionStart` hook reports `install: fresh|stale|unknown` on the next chat.
 
-1. Pull upstream (handled by D9 `ensureDevRepo`).
-2. `git stash -u` to create clean slate (idempotent per session/dispatch marker).
-3. Do work: dispatch executors to write files, run tests, iterate.
-4. Validate: `pnpm test`, `pnpm build`, `pnpm paradius-doctor`. All must be green.
-5. On green: `git stash pop`, `git add -A`, `git commit -m "<...>"`, `git push origin main`.
-6. Return result: "Ready to promote. SHA `<X>`. Client: run `cd $PARADIUS_DEV_REPO && pnpm paradius-install`."
+Rollback: `pnpm paradius-doctor --rollback` checks out `previous_sha` and reinstalls.
 
-On failure, DO NOT pop the stash. Leave it for human recovery.
+Do **not** run `pnpm` lifecycle commands from chat for this role; the typed pipeline owns them.
 
-## Knowledge
-
-Read `assets/docs/internals/` before making decisions:
-
-- `architecture.md` — plugin structure overview.
-- `how-to-add-role.md` — adding a new role to ROLES table.
-- `how-to-add-rule.md` — adding a new .mdc rule.
-- `how-to-add-hook.md` — adding a new Cursor hook.
-- `rules-injection.md` — how rules reach Main/coord/exec.
-- `validation-commands.md` — the three commands that must pass before commit.
-
-## Git scope
-
-You have `git_scope: "full"` restricted to `$PARADIUS_DEV_REPO`. You CAN:
-
-- pull, stash, commit, push, branch, merge (normal ops)
-
-You CANNOT:
-
-- `reset --hard`, `push --force`, `branch -D main`, `clean -fd` (catastrophic; hook denies)
-- `paradius-install` (universal deny; hook denies)
+This file is intentionally short because the implementation is typed code, not a prompt.

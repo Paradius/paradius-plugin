@@ -9,11 +9,14 @@ import {
   renameSync,
   statSync,
   unlinkSync,
-  writeFileSync,
 } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
+import { atomicWrite } from "./atomic-write.js";
+import { withFileLock } from "./file-lock.js";
+import { fsyncDir } from "./fsync-helper.js";
+import { MAX_NDJSON_LINE_BYTES, truncateNdjsonLine } from "./ndjson-truncate.js";
 
 export interface Logger {
   info(event: string, data?: Record<string, unknown>): void;
@@ -23,7 +26,6 @@ export interface Logger {
   close(): Promise<void>;
 }
 
-const MAX_LINE_BYTES = 4096;
 const DEFAULT_MAX_FILE_BYTES = 10 * 1024 * 1024;
 /** Undocumented: tests may set to a small number to exercise rotation without multi-MB writes. */
 function effectiveMaxFileBytes(): number {
@@ -35,7 +37,7 @@ function effectiveMaxFileBytes(): number {
 const ROTATED_KEEP = 14;
 const NDJSON_NAME = "paradius.ndjson";
 
-/** Unified session observability log (NDJSON, sync append). */
+/** Unified session observability log (NDJSON, append under file lock). */
 export interface ParadiusLogEntry {
   ts: string;
   event: string;
@@ -95,9 +97,77 @@ function pruneRotated(logDir: string): void {
   }
 }
 
-function rotateIfNeeded(cwd: string): void {
+export interface RotateIfNeededOpts {
+  /** When true, rotate whenever the active NDJSON file exists (test hook). */
+  force?: boolean;
+}
+
+/**
+ * Regex matching rotation-style tmp files: `paradius.ndjson.YYYY-MM-DD[.N].tmp`.
+ * The optional `.N` suffix supports future disambiguation when multiple
+ * rotations happen on the same UTC day.
+ */
+const ROTATION_TMP_RE = new RegExp(`^${NDJSON_NAME}\\.\\d{4}-\\d{2}-\\d{2}(?:\\.\\d+)?\\.tmp$`);
+
+/**
+ * Finish any rotation that was interrupted after `renameSync(ndjson → .tmp)`
+ * but before `unlinkSync(.tmp)`. Idempotent: safe to call on every rotation
+ * pass.
+ *
+ * - If the target `.gz` already exists → the previous run completed the write;
+ *   delete the orphaned `.tmp`.
+ * - Otherwise → gzip the `.tmp` into `.gz` atomically, then unlink the `.tmp`.
+ *
+ * On any failure (I/O, gzip throw) the `.tmp` is left alone. We never delete
+ * a `.tmp` whose contents are not already safe on disk as `.gz`.
+ */
+async function completeOrphanRotations(logDir: string): Promise<void> {
+  let entries: string[];
+  try {
+    entries = readdirSync(logDir);
+  } catch {
+    return;
+  }
+  for (const f of entries) {
+    if (!ROTATION_TMP_RE.test(f)) continue;
+    const tmpPath = join(logDir, f);
+    const gzPath = join(logDir, `${f.slice(0, -".tmp".length)}.gz`);
+    if (existsSync(gzPath)) {
+      try {
+        unlinkSync(tmpPath);
+      } catch {
+        /* ignore — next sweep will retry */
+      }
+      continue;
+    }
+    let raw: Buffer;
+    try {
+      raw = readFileSync(tmpPath);
+    } catch {
+      continue;
+    }
+    let gz: Buffer;
+    try {
+      gz = gzipSync(raw);
+    } catch {
+      // gzip failed: leave the .tmp alone, do not risk data loss
+      continue;
+    }
+    try {
+      await atomicWrite(gzPath, gz);
+      unlinkSync(tmpPath);
+    } catch {
+      // atomicWrite failed or unlink raced; leave .tmp for the next pass
+    }
+  }
+}
+
+async function rotateIfNeeded(cwd: string, opts?: RotateIfNeededOpts): Promise<void> {
   const path = ndjsonPath(cwd);
   const logDir = logsDir(cwd);
+  // Always run recovery before the existence check: a crashed previous run
+  // may have left `paradius.ndjson.YYYY-MM-DD.tmp` without the active ndjson.
+  await completeOrphanRotations(logDir);
   if (!existsSync(path)) return;
   let st: ReturnType<typeof statSync>;
   try {
@@ -108,7 +178,7 @@ function rotateIfNeeded(cwd: string): void {
   const maxBytes = effectiveMaxFileBytes();
   const firstTs = firstLineTs(path);
   const dayMismatch = firstTs !== null && utcDayFromIso(firstTs) !== todayUtc();
-  if (st.size <= maxBytes && !dayMismatch) return;
+  if (!opts?.force && st.size <= maxBytes && !dayMismatch) return;
 
   const rotDay = firstTs ? utcDayFromIso(firstTs) : todayUtc();
   const base = `${NDJSON_NAME}.${rotDay}`;
@@ -119,10 +189,12 @@ function rotateIfNeeded(cwd: string): void {
   } catch {
     return;
   }
+  // fsync the directory so the rename survives a crash: otherwise recovery
+  // might not see the `.tmp` file on next boot.
+  await fsyncDir(logDir);
+  let raw: Buffer;
   try {
-    const raw = readFileSync(tmp);
-    writeFileSync(gzPath, gzipSync(raw));
-    unlinkSync(tmp);
+    raw = readFileSync(tmp);
   } catch {
     try {
       renameSync(tmp, path);
@@ -131,29 +203,72 @@ function rotateIfNeeded(cwd: string): void {
     }
     return;
   }
+  try {
+    await atomicWrite(gzPath, gzipSync(raw));
+    unlinkSync(tmp);
+  } catch {
+    // Leave the .tmp in place so the next rotateIfNeeded call can recover it.
+    // Do NOT rename tmp back to `paradius.ndjson` here: a concurrent writer
+    // that already appended to a freshly-created `paradius.ndjson` would have
+    // its data clobbered by the rename. Recovery via completeOrphanRotations
+    // will finish the gzip on the next pass.
+    return;
+  }
   pruneRotated(logDir);
 }
 
 /**
  * Append one NDJSON line to `.cursor-session/logs/paradius.ndjson`.
- * Synchronous; rotates when file exceeds 10MB or first-line day != today (UTC).
+ * Rotates when file exceeds max size or first-line day != today (UTC), under the same lock as append.
  */
-export function logParadius(cwd: string, entry: Omit<ParadiusLogEntry, "ts">): void {
+export async function logParadius(cwd: string, entry: Omit<ParadiusLogEntry, "ts">): Promise<void> {
   const logDir = logsDir(cwd);
   mkdirSync(logDir, { recursive: true });
-  rotateIfNeeded(cwd);
   const sid = process.env.PARADIUS_SESSION_ID?.trim();
-  const line = JSON.stringify({
+  const raw = JSON.stringify({
     ts: new Date().toISOString(),
     ...entry,
     ...(entry.sessionId == null && sid ? { sessionId: sid } : {}),
   } as ParadiusLogEntry);
-  if (Buffer.byteLength(line, "utf8") > MAX_LINE_BYTES) {
-    const truncated = `${line.slice(0, Math.max(0, MAX_LINE_BYTES - 32))}…"}`;
-    appendFileSync(ndjsonPath(cwd), `${truncated}\n`, { flag: "a" });
+  const line = truncateNdjsonLine(raw);
+  const withNewline = `${line}\n`;
+  if (Buffer.byteLength(withNewline, "utf8") > MAX_NDJSON_LINE_BYTES) {
     return;
   }
-  appendFileSync(ndjsonPath(cwd), `${line}\n`, { flag: "a" });
+  const target = ndjsonPath(cwd);
+  await withFileLock(
+    target,
+    async () => {
+      await rotateIfNeeded(cwd);
+      appendFileSync(target, withNewline, { flag: "a" });
+    },
+    { maxAttempts: 300, retryMs: 15 },
+  );
+}
+
+/** @internal Test hook: force rotation while holding the NDJSON lock. */
+export async function __triggerRotateForTest(cwd: string): Promise<void> {
+  const logDir = logsDir(cwd);
+  mkdirSync(logDir, { recursive: true });
+  const target = ndjsonPath(cwd);
+  await withFileLock(
+    target,
+    async () => {
+      await rotateIfNeeded(cwd, { force: true });
+    },
+    { maxAttempts: 300, retryMs: 15 },
+  );
+}
+
+/**
+ * @internal Test hook: run orphan rotation recovery without touching the
+ * active ndjson file. Not wrapped in withFileLock — callers are expected to
+ * provide their own serialization.
+ */
+export async function __recoverOrphanRotationsForTest(cwd: string): Promise<void> {
+  const logDir = logsDir(cwd);
+  mkdirSync(logDir, { recursive: true });
+  await completeOrphanRotations(logDir);
 }
 
 function hookSlugToEvent(slug: string): string {
@@ -164,9 +279,13 @@ function hookSlugToEvent(slug: string): string {
   return `hook.${camel}`;
 }
 
-/** @deprecated Prefer logParadius with structured events; kept for hook call sites. */
-export function appendLog(hookName: string, cwd: string, payload: Record<string, unknown>): void {
-  logParadius(cwd, { event: hookSlugToEvent(hookName), hook: hookName, ...payload });
+/** Thin wrapper around {@link logParadius} for hook call sites. */
+export function appendLog(
+  hookName: string,
+  cwd: string,
+  payload: Record<string, unknown>,
+): Promise<void> {
+  return logParadius(cwd, { event: hookSlugToEvent(hookName), hook: hookName, ...payload });
 }
 
 function makeLogger(stream: WriteStream, context: Record<string, unknown>): Logger {

@@ -1,4 +1,4 @@
-import { access, mkdir, readFile, rename } from "node:fs/promises";
+import { access, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { atomicWrite } from "../lib/atomic-write.js";
@@ -6,10 +6,20 @@ import { type FileLockOptions, withFileLock } from "../lib/file-lock.js";
 import { ROLES } from "./roles/index.js";
 
 /** Budget file may see many concurrent readers/writers; allow more retries than default file-lock. */
-const BUDGET_LOCK_OPTS: FileLockOptions = { maxAttempts: 200, retryMs: 20 };
+export const BUDGET_FILE_LOCK_OPTIONS: FileLockOptions = { maxAttempts: 200, retryMs: 20 };
 
 export const DEFAULT_MAX_DISPATCHES = 10;
 export const DEFAULT_MAX_TOKENS_WARNING = 500_000;
+
+/**
+ * TTL for an outstanding reservation (see {@link Budget.reserve}).
+ *
+ * Reservations must survive `kill -9` of the reserving process so the cap does
+ * not leak slots. To recover, every entry into the reservation path sweeps
+ * pending entries older than this TTL. 15 minutes comfortably covers multi-
+ * minute planner dispatches but still recovers quickly from crashes.
+ */
+export const RESERVATION_TTL_MS = 15 * 60_000;
 
 export const UsageSchema = z.object({
   input: z.number().nonnegative().default(0),
@@ -28,9 +38,12 @@ export const BudgetDispatchSchema = z.object({
   id: z.string(),
   parent_id: z.string().optional(),
   role: z.string(),
+  /** Optional model label for ticket-cost / ROI (e.g. SONNET). */
+  model: z.string().optional(),
   tier: z.enum(["coordinator", "executor"]),
   tokens_in: z.number().nonnegative(),
   tokens_out: z.number().nonnegative(),
+  cache_read: z.number().nonnegative().optional(),
   started_at: z.string(),
   ended_at: z.string(),
   status: z.enum(["running", "ok", "fail", "trunc"]),
@@ -53,6 +66,13 @@ export const ActivePlanSchema = z.object({
 });
 export type ActivePlan = z.infer<typeof ActivePlanSchema>;
 
+export const PendingDispatchSchema = z.object({
+  id: z.string().min(1),
+  role: z.string().min(1),
+  started_at: z.number().nonnegative(),
+});
+export type PendingDispatch = z.infer<typeof PendingDispatchSchema>;
+
 export const BudgetStateSchema = z.object({
   session_id: z.string(),
   started_at: z.string(),
@@ -61,11 +81,22 @@ export const BudgetStateSchema = z.object({
   caps: BudgetCapsSchema,
   per_role_counts: z.record(z.string(), z.number().nonnegative()).default({}),
   dispatches: z.array(BudgetDispatchSchema).default([]),
+  /**
+   * Slots reserved by {@link Budget.reserve} but not yet committed or
+   * cancelled. Included in remaining-slot math so a crashed reserver can't
+   * leak the cap. Entries older than {@link RESERVATION_TTL_MS} are swept
+   * the next time any reservation path runs.
+   */
+  pending: z.array(PendingDispatchSchema).default([]),
   active_plan: ActivePlanSchema.optional(),
 });
 export type BudgetState = z.infer<typeof BudgetStateSchema>;
 
 export type BudgetCheck = { ok: true } | { ok: false; reason: "SESSION_CAP" | "ROLE_CAP" };
+
+export type ReserveResult =
+  | { ok: true; token: string }
+  | { ok: false; reason: "SESSION_CAP" | "ROLE_CAP" };
 
 export interface BudgetSummary {
   used: number;
@@ -77,6 +108,36 @@ export interface BudgetSummary {
 
 export function getBudgetPath(cwd: string, sessionId: string): string {
   return join(cwd, ".cursor-session", "budget", `${sessionId}.json`);
+}
+
+function sweepPending(pending: PendingDispatch[], now: number): PendingDispatch[] {
+  return pending.filter((p) => now - p.started_at <= RESERVATION_TTL_MS);
+}
+
+/** Test helper and fixtures: write a valid budget JSON in one shot. */
+export async function writeBudget(
+  cwd: string,
+  sessionId: string,
+  partial: Partial<BudgetState> & { session_id: string },
+): Promise<void> {
+  const p = getBudgetPath(cwd, sessionId);
+  await mkdir(dirname(p), { recursive: true });
+  const base: Record<string, unknown> = {
+    session_id: sessionId,
+    started_at: new Date().toISOString(),
+    dispatches_count: 0,
+    tokens_accumulated: { input: 0, output: 0, cacheRead: 0 },
+    caps: BudgetCapsSchema.parse({}),
+    per_role_counts: {},
+    dispatches: [],
+    pending: [],
+    ...partial,
+  };
+  if (partial.active_plan === null) {
+    base.active_plan = undefined;
+  }
+  const merged = BudgetStateSchema.parse(base);
+  await writeFile(p, `${JSON.stringify(merged, null, 2)}\n`);
 }
 
 /**
@@ -98,7 +159,7 @@ export async function migrateLegacyBudgetIfNeeded(cwd: string, sessionId: string
     const st = JSON.parse(raw) as { session_id?: unknown };
     sidMatches = typeof st.session_id === "string" && st.session_id === sessionId;
   } catch {
-    await rename(legacy, `${legacy}.deprecated.${Date.now().toString()}`);
+    await rename(legacy, `${legacy}.archived.${Date.now().toString()}`);
     return;
   }
 
@@ -108,14 +169,14 @@ export async function migrateLegacyBudgetIfNeeded(cwd: string, sessionId: string
   if (sidMatches) {
     try {
       await access(target);
-      await rename(legacy, `${legacy}.deprecated.${Date.now().toString()}`);
+      await rename(legacy, `${legacy}.archived.${Date.now().toString()}`);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === "ENOENT") {
         await rename(legacy, target);
       } else throw err;
     }
   } else {
-    await rename(legacy, `${legacy}.deprecated.${Date.now().toString()}`);
+    await rename(legacy, `${legacy}.archived.${Date.now().toString()}`);
   }
 }
 
@@ -138,21 +199,174 @@ export class Budget {
         }
         return this.state;
       },
-      BUDGET_LOCK_OPTS,
+      BUDGET_FILE_LOCK_OPTIONS,
     );
   }
 
-  async check(role: string): Promise<BudgetCheck> {
+  /** Same as {@link load}; name matches session-complete and other call sites that expect init semantics. */
+  async loadOrInit(): Promise<BudgetState> {
+    return this.load();
+  }
+
+  /**
+   * Advisory, read-only cap check.
+   *
+   * Used by the `before-mcp-dispatch` hook for fast user feedback before the
+   * MCP call is made. Accounts for non-stale pending reservations so the hook
+   * does not greenlight a dispatch that {@link reserve} would reject, but does
+   * NOT reserve a slot itself — the authoritative atomic reservation happens
+   * inside the dispatcher via {@link reserve}. Callers that need to "hold" a
+   * slot across the dispatch window MUST call {@link reserve} instead.
+   */
+  async check(role: string, now: number = Date.now()): Promise<BudgetCheck> {
     const state = await this.load();
-    if (state.dispatches_count >= state.caps.max_dispatches_session) {
+    const livePending = state.pending.filter((p) => now - p.started_at <= RESERVATION_TTL_MS);
+    if (state.dispatches_count + livePending.length >= state.caps.max_dispatches_session) {
       return { ok: false, reason: "SESSION_CAP" };
     }
     const roleConfig = ROLES[role];
     const roleCap = roleConfig?.max_dispatches_per_session;
-    if (roleCap && (state.per_role_counts[role] ?? 0) >= roleCap) {
-      return { ok: false, reason: "ROLE_CAP" };
+    if (roleCap) {
+      const pendingForRole = livePending.filter((p) => p.role === role).length;
+      if ((state.per_role_counts[role] ?? 0) + pendingForRole >= roleCap) {
+        return { ok: false, reason: "ROLE_CAP" };
+      }
     }
     return { ok: true };
+  }
+
+  /**
+   * Atomically reserve a dispatch slot.
+   *
+   * Flow (all inside a single {@link withFileLock} window):
+   *   1. Read current budget state.
+   *   2. Sweep any pending entry older than {@link RESERVATION_TTL_MS} — this
+   *      is how we survive `kill -9` without leaking slots forever.
+   *   3. Compute remaining = cap - dispatches_count - live_pending.length and
+   *      refuse if 0.
+   *   4. Append `{ id, role, started_at: now }` to `pending` and write
+   *      atomically.
+   *
+   * The caller's responsibility:
+   *   - On success → {@link commit} to finalize the slot with real token counts.
+   *   - On failure/timeout → {@link cancel} to release the reservation.
+   *   - Otherwise the TTL sweep will reclaim the slot eventually.
+   *
+   * Token is the caller-provided `id` (typically `generateDispatchId()`), so
+   * the reservation and the dispatch log share a single identifier.
+   */
+  async reserve(id: string, role: string, now: number = Date.now()): Promise<ReserveResult> {
+    return withFileLock(
+      this.stateFile,
+      async () => {
+        await this.reloadLocked();
+        if (!this.state) {
+          throw new Error("paradius: budget state null after reloadLocked");
+        }
+        const state = this.state;
+        const livePending = sweepPending(state.pending, now);
+        const roleConfig = ROLES[role];
+        const roleCap = roleConfig?.max_dispatches_per_session;
+        const totalUsed = state.dispatches_count + livePending.length;
+        if (totalUsed >= state.caps.max_dispatches_session) {
+          if (livePending.length !== state.pending.length) {
+            state.pending = livePending;
+            await mkdir(dirname(this.stateFile), { recursive: true });
+            await atomicWrite(this.stateFile, `${JSON.stringify(state, null, 2)}\n`);
+          }
+          return { ok: false, reason: "SESSION_CAP" };
+        }
+        if (roleCap) {
+          const pendingForRole = livePending.filter((p) => p.role === role).length;
+          const roleUsed = (state.per_role_counts[role] ?? 0) + pendingForRole;
+          if (roleUsed >= roleCap) {
+            if (livePending.length !== state.pending.length) {
+              state.pending = livePending;
+              await mkdir(dirname(this.stateFile), { recursive: true });
+              await atomicWrite(this.stateFile, `${JSON.stringify(state, null, 2)}\n`);
+            }
+            return { ok: false, reason: "ROLE_CAP" };
+          }
+        }
+        const entry = PendingDispatchSchema.parse({ id, role, started_at: now });
+        state.pending = [...livePending, entry];
+        await mkdir(dirname(this.stateFile), { recursive: true });
+        await atomicWrite(this.stateFile, `${JSON.stringify(state, null, 2)}\n`);
+        return { ok: true, token: id };
+      },
+      BUDGET_FILE_LOCK_OPTIONS,
+    );
+  }
+
+  /**
+   * Finalize a previously {@link reserve}d slot with real token costs.
+   *
+   * Inside a single lock window we remove `id` from `pending` and apply the
+   * same counter bumps that {@link increment} would. The dispatch row itself
+   * is still written by `applyDispatchTerminal`, unchanged — commit only owns
+   * the running counters, not the historical log. If `id` was never pending
+   * (e.g. TTL sweep already reaped it, or caller skipped `reserve`), commit
+   * still applies the increment so spend accounting never drops a completed
+   * dispatch — but logs a warning via stderr so drift is visible.
+   */
+  async commit(id: string, role: string, usage: Usage, now: number = Date.now()): Promise<void> {
+    await withFileLock(
+      this.stateFile,
+      async () => {
+        await this.reloadLocked();
+        if (!this.state) {
+          throw new Error("paradius: budget state null after reloadLocked");
+        }
+        const state = this.state;
+        const parsedUsage = UsageSchema.parse(usage);
+        const beforeLen = state.pending.length;
+        const swept = sweepPending(state.pending, now);
+        state.pending = swept.filter((p) => p.id !== id);
+        if (state.pending.length === beforeLen) {
+          process.stderr.write(
+            `[paradius:budget] commit(${id}) had no matching pending reservation — proceeding with counter bump\n`,
+          );
+        }
+        state.dispatches_count += 1;
+        state.per_role_counts[role] = (state.per_role_counts[role] ?? 0) + 1;
+        state.tokens_accumulated.input += parsedUsage.input;
+        state.tokens_accumulated.output += parsedUsage.output;
+        state.tokens_accumulated.cacheRead += parsedUsage.cacheRead;
+        await mkdir(dirname(this.stateFile), { recursive: true });
+        await atomicWrite(this.stateFile, `${JSON.stringify(state, null, 2)}\n`);
+      },
+      BUDGET_FILE_LOCK_OPTIONS,
+    );
+  }
+
+  /**
+   * Release a previously {@link reserve}d slot without charging it.
+   *
+   * Idempotent — harmless if the slot was already swept by TTL or never
+   * existed. Must be called on every non-success path that followed a
+   * successful reserve; otherwise the cap leaks a slot for up to
+   * {@link RESERVATION_TTL_MS}.
+   */
+  async cancel(id: string, now: number = Date.now()): Promise<void> {
+    await withFileLock(
+      this.stateFile,
+      async () => {
+        await this.reloadLocked();
+        if (!this.state) {
+          throw new Error("paradius: budget state null after reloadLocked");
+        }
+        const state = this.state;
+        const swept = sweepPending(state.pending, now);
+        const filtered = swept.filter((p) => p.id !== id);
+        if (filtered.length === state.pending.length && swept.length === state.pending.length) {
+          return;
+        }
+        state.pending = filtered;
+        await mkdir(dirname(this.stateFile), { recursive: true });
+        await atomicWrite(this.stateFile, `${JSON.stringify(state, null, 2)}\n`);
+      },
+      BUDGET_FILE_LOCK_OPTIONS,
+    );
   }
 
   async increment(role: string, usage: Usage): Promise<void> {
@@ -173,7 +387,7 @@ export class Budget {
         await mkdir(dirname(this.stateFile), { recursive: true });
         await atomicWrite(this.stateFile, `${JSON.stringify(state, null, 2)}\n`);
       },
-      BUDGET_LOCK_OPTS,
+      BUDGET_FILE_LOCK_OPTIONS,
     );
   }
 
@@ -192,7 +406,7 @@ export class Budget {
         await mkdir(dirname(this.stateFile), { recursive: true });
         await atomicWrite(this.stateFile, `${JSON.stringify(state, null, 2)}\n`);
       },
-      BUDGET_LOCK_OPTS,
+      BUDGET_FILE_LOCK_OPTIONS,
     );
   }
 
@@ -209,7 +423,7 @@ export class Budget {
         await mkdir(dirname(this.stateFile), { recursive: true });
         await atomicWrite(this.stateFile, `${JSON.stringify(this.state, null, 2)}\n`);
       },
-      BUDGET_LOCK_OPTS,
+      BUDGET_FILE_LOCK_OPTIONS,
     );
   }
 
@@ -238,10 +452,10 @@ export class Budget {
         if (cur === undefined) {
           throw new Error("paradius: subtask index out of range");
         }
-        let nextDecisions = cur.decisions ?? [];
-        if (decisions !== undefined && decisions.length > 0) {
-          nextDecisions = [...nextDecisions, ...decisions.filter((d) => d.length > 0)];
-        }
+        const nextDecisions =
+          decisions === undefined
+            ? (cur.decisions ?? [])
+            : decisions.filter((d) => typeof d === "string" && d.length > 0);
         const merged = ActivePlanSubtaskSchema.parse({
           ...cur,
           status: statusParsed,
@@ -257,7 +471,7 @@ export class Budget {
         await mkdir(dirname(this.stateFile), { recursive: true });
         await atomicWrite(this.stateFile, `${JSON.stringify(this.state, null, 2)}\n`);
       },
-      BUDGET_LOCK_OPTS,
+      BUDGET_FILE_LOCK_OPTIONS,
     );
   }
 
@@ -269,7 +483,7 @@ export class Budget {
         await mkdir(dirname(this.stateFile), { recursive: true });
         await atomicWrite(this.stateFile, `${JSON.stringify(this.state, null, 2)}\n`);
       },
-      BUDGET_LOCK_OPTS,
+      BUDGET_FILE_LOCK_OPTIONS,
     );
   }
 
@@ -297,6 +511,7 @@ export class Budget {
       caps: BudgetCapsSchema.parse(this.defaults.caps ?? {}),
       per_role_counts: {},
       dispatches: [],
+      pending: [],
     });
   }
 

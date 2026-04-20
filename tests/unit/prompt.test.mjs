@@ -13,7 +13,7 @@ describe("buildPrompt", () => {
       contextFiles: ["src/a.ts", "src/b.ts"],
     });
     assert.equal(typeof prompt, "string");
-    assert.match(prompt, /\[ACTIVE_PROFILE=simpl\]/);
+    assert.match(prompt, /\[PARADIUS_ACTIVE_PROFILE=simpl\]/);
     assert.match(prompt, /\[ROLE=code-reviewer\]/);
     assert.match(prompt, /\[TASK\]\nreview this/);
   });

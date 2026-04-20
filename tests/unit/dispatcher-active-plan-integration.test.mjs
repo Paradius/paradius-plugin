@@ -63,7 +63,7 @@ describe("dispatcher active_plan integration", () => {
     assert.equal(raw.active_plan.subtasks[1].status, "pending");
   });
 
-  it("implementer with subtaskId marks subtask done and sets breadcrumb_path", async () => {
+  it("implementer with subtask_id marks subtask done and sets breadcrumb_path", async () => {
     const { cwd, assetsDir } = sandbox;
     const p = await runDispatch(
       { role: "planner", task: "plan" },
@@ -76,7 +76,7 @@ describe("dispatcher active_plan integration", () => {
     );
     assert.equal(p.ok, true);
     const impl = await runDispatch(
-      { role: "implementer", task: "do 1.1", subtaskId: "1.1" },
+      { role: "implementer", task: "do 1.1", subtask_id: "1.1" },
       {
         cwd,
         assetsDir,
@@ -105,7 +105,7 @@ describe("dispatcher active_plan integration", () => {
       },
     );
     const impl = await runDispatch(
-      { role: "implementer", task: "fail 1.2", subtaskId: "1.2" },
+      { role: "implementer", task: "fail 1.2", subtask_id: "1.2" },
       {
         cwd,
         assetsDir,
@@ -121,7 +121,7 @@ describe("dispatcher active_plan integration", () => {
     assert.equal(st.status, "failed");
   });
 
-  it("implementer without subtaskId does not change active_plan subtasks", async () => {
+  it("implementer without subtask_id does not change active_plan subtasks", async () => {
     const { cwd, assetsDir } = sandbox;
     await runDispatch(
       { role: "planner", task: "plan" },
@@ -149,7 +149,7 @@ describe("dispatcher active_plan integration", () => {
     }
   });
 
-  it("invalid subtaskId logs and dispatch still completes ok", async () => {
+  it("invalid subtask_id yields BUDGET_DESYNC and does not append dispatch row", async () => {
     const { cwd, assetsDir } = sandbox;
     await runDispatch(
       { role: "planner", task: "plan" },
@@ -160,28 +160,24 @@ describe("dispatcher active_plan integration", () => {
         env: { ...process.env, PARADIUS_SESSION_ID: SESS },
       },
     );
-    const chunks = [];
-    const orig = process.stderr.write.bind(process.stderr);
-    process.stderr.write = (chunk, enc, cb) => {
-      chunks.push(typeof chunk === "string" ? chunk : chunk.toString());
-      return orig(chunk, enc, cb);
-    };
-    try {
-      const impl = await runDispatch(
-        { role: "implementer", task: "work", subtaskId: "no-such-id" },
-        {
-          cwd,
-          assetsDir,
-          clientFactory: clientFactoryFor(MOCK_OK),
-          env: { ...process.env, PARADIUS_SESSION_ID: SESS },
-        },
-      );
-      assert.equal(impl.ok, true);
-      const errText = chunks.join("");
-      assert.match(errText, /updateSubtaskStatus failed/);
-      assert.match(errText, /not found/);
-    } finally {
-      process.stderr.write = orig;
-    }
+    const before = JSON.parse(
+      await readFile(join(cwd, ".cursor-session/budget", `${SESS}.json`), "utf8"),
+    );
+    const nBefore = before.dispatches.length;
+    const impl = await runDispatch(
+      { role: "implementer", task: "work", subtask_id: "no-such-id" },
+      {
+        cwd,
+        assetsDir,
+        clientFactory: clientFactoryFor(MOCK_OK),
+        env: { ...process.env, PARADIUS_SESSION_ID: SESS },
+      },
+    );
+    assert.equal(impl.ok, false);
+    assert.equal(impl.error?.code, "BUDGET_DESYNC");
+    const after = JSON.parse(
+      await readFile(join(cwd, ".cursor-session/budget", `${SESS}.json`), "utf8"),
+    );
+    assert.equal(after.dispatches.length, nBefore);
   });
 });

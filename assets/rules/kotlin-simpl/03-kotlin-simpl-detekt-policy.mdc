@@ -27,7 +27,7 @@ globs: ["**/config/detekt/detekt.yml", "**/build.gradle.kts"]
 
 1. **New Spring Boot app modules** SHOULD set `warningsAsErrors: true` matching `rgz`/`rgado`.
 2. **New Tier 1 libs** SHOULD inherit the `simpl-rest-gateway` pattern (`build.maxIssues: 0`) when ktfmt + Detekt defaults produce zero warnings.
-3. **Legacy divergence is preserved until D11 is decided by Gabriel + Detekt config owners.** The reviewer must not silently normalize — surface the divergence as a comment in review.
+3. **Legacy divergence is preserved until D11 is decided by the Detekt config owners.** The reviewer must not silently normalize — surface the divergence as a comment in review.
 4. **Disabling a default rule** (e.g. `TooManyFunctions.active: false`) requires a one-line YAML comment stating why.
 
 ## What the rule does not cover

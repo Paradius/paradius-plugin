@@ -50,12 +50,12 @@ describe("Budget.updateSubtaskStatus", () => {
     assert.equal((await budget.load()).active_plan.subtasks[1].title, "B");
   });
 
-  it("appends decisions across calls", async () => {
+  it("replaces decisions across calls (invariant #15: equals latest dispatch decisions)", async () => {
     const budget = new Budget(stateFile, { sessionId: "sess-1" });
     await budget.updateSubtaskStatus("a", "in_flight", undefined, ["d1"]);
     await budget.updateSubtaskStatus("a", "done", undefined, ["d2"]);
     const st = await budget.load();
-    assert.deepEqual(st.active_plan.subtasks[0].decisions, ["d1", "d2"]);
+    assert.deepEqual(st.active_plan.subtasks[0].decisions, ["d2"]);
   });
 
   it("throws when there is no active_plan", async () => {

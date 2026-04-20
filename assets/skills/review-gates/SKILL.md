@@ -1,6 +1,6 @@
 ---
 name: "review-gates"
-description: "Use after an executor or a full plan execution completes, before declaring work done and before handing back to the user. Runs the two mandatory review gates: spec-compliance and code-quality."
+description: "Use after execution; runs mandatory spec and code-quality gates before completion."
 ---
 
 # Review gates
@@ -40,7 +40,7 @@ GATE FINDINGS ARE RESOLVED BEFORE THE NEXT GATE RUNS.
 
 Purpose: verify that what was implemented matches what was approved.
 
-**Dispatch.** Run a `verifier` (executor, COMPOSER) or `objective-reviewer` (executor, COMPOSER) subagent with the following inputs:
+**Dispatch.** Run a `verifier` (executor, COMPOSER) subagent with the following inputs:
 
 - The approved plan (`docs/specs/...-plan.md` or the Gate-2 plan text).
 - The full diff of work produced (`git diff <base>..HEAD` or equivalent against `.cursor-session/breadcrumbs/`).
@@ -125,7 +125,7 @@ Skip this step if ANY gate failed or if the user aborted the work — in those c
 
 - Upstream: `executing-plans` (runs after each plan completes).
 - Downstream: `verification-before-completion` (runs after review-gates passes).
-- Companion: `test-driven-development`, `testing-anti-patterns.md`, `requesting-code-review` (for external review beyond gates), `objective-reviewer` / `code-reviewer` roles.
+- Companion: `test-driven-development`, `testing-anti-patterns.md`, `requesting-code-review` (for external review beyond gates), `code-reviewer` role.
 
 ## The Bottom Line
 

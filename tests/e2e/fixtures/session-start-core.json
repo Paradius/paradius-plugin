@@ -1,12 +1,19 @@
 {
   "name": "session-start with PARADIUS_PROFILE=core",
   "hook": "session-start",
-  "env": { "PARADIUS_PROFILE": "core" },
-  "stdin": { "session_id": "test-e2e" },
+  "env": {
+    "PARADIUS_PROFILE": "core"
+  },
+  "stdin": {
+    "session_id": "test-e2e"
+  },
   "expect": {
     "exitCode": 0,
     "stdoutJson": {
-      "env": { "ACTIVE_PROFILE": "core", "PARADIUS_SESSION_ID": "test-e2e" }
+      "env": {
+        "PARADIUS_ACTIVE_PROFILE": "core",
+        "PARADIUS_SESSION_ID": "test-e2e"
+      }
     },
     "logEventIncludes": ["hook.sessionStart"]
   }

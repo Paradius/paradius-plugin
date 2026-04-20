@@ -17,8 +17,13 @@ async function main(): Promise<void> {
     process.exitCode = await analyticsMain(argv.slice(1), process.env);
     return;
   }
+  if (cmd === "cost-report") {
+    const { costReportMain } = await import("./cost-report-cmd.js");
+    process.exitCode = await costReportMain(argv.slice(1));
+    return;
+  }
   process.stderr.write(
-    "paradius: usage: paradius recover <sessionId> | paradius metrics … | paradius analytics …\n",
+    "paradius: usage: paradius recover <sessionId> | paradius metrics … | paradius analytics … | paradius cost-report …\n",
   );
   process.exitCode = 1;
 }

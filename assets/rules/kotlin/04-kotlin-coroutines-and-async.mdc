@@ -43,7 +43,7 @@ globs: ["**/*.kt"]
 
 ## Decision rule for the reviewer
 
-The reviewer role (`kotlin-spring-code-reviewer`) flags:
+The reviewer role (`code-reviewer` in Kotlin/Spring workspaces) flags:
 1. New `suspend fun` added to `rgz`/`rgado`/`sss`/`simpl-spring-kafka`/`simpl-spring-redis`/`simpl-rest-delivery`/`simpl-rest-gateway` → require architectural justification.
 2. Use of `GlobalScope.launch` → block.
 3. `runBlocking` outside `main` / tests → block.

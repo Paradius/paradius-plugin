@@ -1,9 +1,11 @@
 #!/usr/bin/env node
+import { spawnSync } from "node:child_process";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findCommand } from "./lib/find-command.mjs";
 import { resolveInstallDestDir } from "./lib/install-dest.mjs";
+import { readInstallState } from "./lib/install-state.mjs";
 
 const pluginRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
@@ -177,6 +179,42 @@ async function runChecks() {
     detail: manifests.join(", "),
   });
 
+  const installDir = process.env.PARADIUS_INSTALL_DIR?.trim() || resolveInstallDestDir();
+  const devRepo = process.env.PARADIUS_DEV_REPO?.trim();
+
+  const state = await readInstallState(installDir);
+  if (state.kind === "absent") {
+    rows.push({ mark: "warn", label: "install-state", detail: "absent (first run?)" });
+  } else if (state.kind === "corrupt") {
+    rows.push({ mark: "err", label: "install-state", detail: `corrupt: ${state.error}` });
+  } else {
+    const { installed_sha, installed_at, tool_version } = state.data;
+    rows.push({
+      mark: "ok",
+      label: "install-state",
+      detail: `sha=${installed_sha.slice(0, 8)} tool=${tool_version} at=${installed_at}`,
+    });
+    if (devRepo) {
+      const headRes = spawnSync("git", ["-C", devRepo, "rev-parse", "HEAD"], { encoding: "utf8" });
+      if (headRes.status === 0) {
+        const head = headRes.stdout.trim();
+        if (head === installed_sha) {
+          rows.push({
+            mark: "ok",
+            label: "sha-parity",
+            detail: "installed_sha matches dev repo HEAD",
+          });
+        } else {
+          rows.push({
+            mark: "err",
+            label: "sha-parity",
+            detail: `installed_sha ${installed_sha.slice(0, 8)} does not match dev repo HEAD ${head.slice(0, 8)}. Run \`pnpm paradius-install\` to resync or \`pnpm paradius-doctor --rollback\` to revert.`,
+          });
+        }
+      }
+    }
+  }
+
   return rows;
 }
 
@@ -188,6 +226,18 @@ function icon(mark) {
 }
 
 async function main() {
+  if (process.argv.includes("--rollback")) {
+    const { rollback } = await import("./install-rollback.mjs");
+    const installDir = process.env.PARADIUS_INSTALL_DIR?.trim() || resolveInstallDestDir();
+    const devRepo = process.env.PARADIUS_DEV_REPO?.trim();
+    if (!devRepo) {
+      process.stderr.write("[rollback] PARADIUS_DEV_REPO not set\n");
+      process.exit(1);
+    }
+    const code = await rollback({ installDir, devRepo });
+    process.exit(code);
+  }
+
   const rows = await runChecks();
   console.log("paradius doctor ─────────────────────────────────────");
   for (const r of rows) {

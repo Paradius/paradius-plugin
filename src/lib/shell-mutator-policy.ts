@@ -1,4 +1,7 @@
+import { ROLES_TABLE } from "../config/roles/data.js";
+import { canonicalDispatchRole } from "../config/roles/resolver.js";
 import { classify } from "./command-classifier.js";
+import { extractGitTargetPath } from "./git-path-extract.js";
 import { resolveDevRepo } from "./plugin-repo.js";
 
 export type ShellHookDecision =
@@ -13,14 +16,16 @@ export function decideShellMutatorPolicy(
   const cls = classify(input.command);
   const isSubagent = env.PARADIUS_SUBAGENT_SESSION === "1";
   const role = env.PARADIUS_SUBAGENT_ROLE ?? "";
-  const cwd = input.cwd ?? process.cwd();
+  const stdCwd = input.cwd ?? process.cwd();
+  const gitTarget = extractGitTargetPath(input.command);
+  const cwd = gitTarget ?? stdCwd;
 
   if (cls === "install-forbidden") {
     return {
       permission: "deny",
       user_message:
-        "paradius-install es promoción dev→installed. Nunca desde chat. Abrí terminal y corré " +
-        "'cd $PARADIUS_DEV_REPO && pnpm paradius-install' manualmente.",
+        "paradius-install promotes dev→installed. Never run it from chat. Open a real terminal and run " +
+        "'cd $PARADIUS_DEV_REPO && pnpm paradius-install' yourself.",
       agent_message:
         "paradius-install must be run manually from a real terminal in the dev repo, not from chat or subagents.",
     };
@@ -34,32 +39,51 @@ export function decideShellMutatorPolicy(
     if (cls === "mutator-remote" || cls === "catastrophic") {
       return {
         permission: "ask",
-        user_message: `Vas a correr: ${input.command}. ¿Confirmás?`,
+        user_message: `You are about to run: ${input.command}. Confirm?`,
       };
     }
     return { permission: "allow" };
   }
 
-  if (role === "plugin-updater") {
+  const roleCfg = ROLES_TABLE[canonicalDispatchRole(role)];
+  const scope = roleCfg?.release_scope;
+
+  if (role === "plugin-updater" || scope === "dev") {
     const devRepo = resolveDevRepo(env).path;
     if (cwd.startsWith(devRepo)) {
       if (cls === "catastrophic") {
         return {
           permission: "deny",
-          user_message:
-            "plugin-updater no puede ejecutar comandos catastróficos (force push, hard reset).",
+          user_message: "plugin-updater cannot run catastrophic commands (force push, hard reset).",
         };
       }
       return { permission: "allow" };
     }
     return {
       permission: "deny",
-      user_message: `plugin-updater solo opera en $PARADIUS_DEV_REPO (${devRepo}).`,
+      user_message: `plugin-updater only operates inside $PARADIUS_DEV_REPO (${devRepo}).`,
     };
+  }
+
+  if (scope === "customer") {
+    const devRepo = resolveDevRepo(env).path;
+    if (cwd.startsWith(devRepo)) {
+      return {
+        permission: "deny",
+        user_message: `${role} has release_scope='customer' and cannot operate inside $PARADIUS_DEV_REPO (${devRepo}). Dispatch 'plugin-updater' for dev-repo work.`,
+      };
+    }
+    if (cls === "catastrophic") {
+      return {
+        permission: "deny",
+        user_message: `${role} cannot execute catastrophic commands (force push, hard reset, clean -fd, branch -D main/master) even in customer repo.`,
+      };
+    }
+    return { permission: "allow" };
   }
 
   return {
     permission: "deny",
-    user_message: `Subagent '${role}' no puede ejecutar mutators. Solo Main (con confirmación) o plugin-updater en $PARADIUS_DEV_REPO.`,
+    user_message: `Subagent '${role}' cannot execute mutators. Only Main (with confirmation), plugin-updater in $PARADIUS_DEV_REPO, or a role with release_scope='customer' in a customer repo.`,
   };
 }

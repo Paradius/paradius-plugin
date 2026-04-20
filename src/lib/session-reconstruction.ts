@@ -1,15 +1,17 @@
 import type { Stats } from "node:fs";
-import { access, readFile, readdir, stat } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { readFile, readdir, stat } from "node:fs/promises";
+import { basename, isAbsolute, join } from "node:path";
 import {
   type ActivePlan,
   type BudgetState,
   BudgetStateSchema,
   getBudgetPath,
 } from "../config/budget.js";
+import { isValidSessionId } from "./session-id.js";
+import { readSessionMarker, sessionMarkerIndicatesClosed } from "./session-marker.js";
 import { sessionDir } from "./session-state.js";
 
-export const SESSION_DONE_FILENAME = ".session.done";
+export { SESSION_DONE_FILENAME } from "./session-marker.js";
 
 export interface DispatchNode {
   id: string;
@@ -31,6 +33,15 @@ export interface BreadcrumbSummary {
   snippet: string;
 }
 
+export interface SubtaskRecoverySummary {
+  id: string;
+  title: string;
+  status: string;
+  /** Prefer `budget.active_plan.subtasks[i].decisions`; fill from breadcrumb `decision:` lines only when empty. */
+  decisions: string[];
+  breadcrumb_path?: string;
+}
+
 export interface SessionSummary {
   sessionId: string;
   startedAt: string;
@@ -39,7 +50,12 @@ export interface SessionSummary {
   dispatches: DispatchNode[];
   budget: { tokensIn: number; tokensOut: number };
   lastN: BreadcrumbSummary[];
+  /** Dedup union of breadcrumb-derived decisions and budget subtask decisions (flat list). */
   decisions: string[];
+  /** Same as {@link SessionSummary.decisions}; explicit name for consumers that expect the union. */
+  allDecisions: string[];
+  /** When an active plan exists, per-subtask view with budget-first decisions. */
+  bySubtask?: Record<string, SubtaskRecoverySummary>;
   /** Present when includeRaw is true */
   rawBreadcrumbs?: Record<string, string>;
   activePlan?: ActivePlan;
@@ -47,7 +63,7 @@ export interface SessionSummary {
   currentSubtaskId?: string;
 }
 
-const RESERVED_TOP = new Set(["budget", "logs", "attachments"]);
+const RESERVED_TOP = new Set(["budget", "logs", "attachments", "breadcrumbs"]);
 
 function buildTree(rows: BudgetState["dispatches"]): DispatchNode[] {
   const map = new Map<string, DispatchNode>();
@@ -158,15 +174,8 @@ export async function reconstruct(
 ): Promise<SessionSummary> {
   const cwd = opts?.cwd ?? process.env.PARADIUS_CWD ?? process.cwd();
   const sDir = sessionDir(sessionId, cwd);
-  const donePath = join(sDir, SESSION_DONE_FILENAME);
-
-  let done = false;
-  try {
-    await access(donePath);
-    done = true;
-  } catch {
-    done = false;
-  }
+  const marker = await readSessionMarker(sDir);
+  const done = sessionMarkerIndicatesClosed(marker);
 
   const budgetState = await readBudget(cwd, sessionId);
   const dispatches = budgetState?.dispatches ?? [];
@@ -229,6 +238,34 @@ export async function reconstruct(
 
   const uniqDecisions = [...new Set(decisions)];
 
+  let bySubtask: Record<string, SubtaskRecoverySummary> | undefined;
+  if (budgetState?.active_plan) {
+    bySubtask = {};
+    for (const st of budgetState.active_plan.subtasks) {
+      let subDecisions = [...(st.decisions ?? [])];
+      if (subDecisions.length === 0 && st.breadcrumb_path) {
+        const crumbName = basename(st.breadcrumb_path.trim());
+        try {
+          const body = await readFile(join(breadcrumbsDir, crumbName), "utf8");
+          subDecisions = extractDecisions(body);
+        } catch {
+          subDecisions = [];
+        }
+      }
+      bySubtask[st.id] = {
+        id: st.id,
+        title: st.title,
+        status: st.status,
+        decisions: subDecisions,
+        ...(st.breadcrumb_path ? { breadcrumb_path: st.breadcrumb_path } : {}),
+      };
+    }
+  }
+
+  const fromBudgetSubtasks =
+    budgetState?.active_plan?.subtasks.flatMap((s) => s.decisions ?? []) ?? [];
+  const allDecisions = [...new Set([...uniqDecisions, ...fromBudgetSubtasks])];
+
   const crumbOldest = crumbFiles.length
     ? Math.min(...crumbFiles.map((c) => c.mtimeMs))
     : Date.now();
@@ -279,7 +316,9 @@ export async function reconstruct(
     dispatches: roots,
     budget: { tokensIn, tokensOut },
     lastN,
-    decisions: uniqDecisions,
+    decisions: allDecisions,
+    allDecisions,
+    ...(bySubtask && Object.keys(bySubtask).length > 0 ? { bySubtask } : {}),
     ...(activePlan ? { activePlan, currentSubtaskId } : {}),
     ...(planContent !== undefined ? { planContent } : {}),
     ...(opts?.includeRaw ? { rawBreadcrumbs } : {}),
@@ -355,25 +394,70 @@ export function formatSessionMarkdown(summary: SessionSummary): string {
 const STALE_SESSION_MS = 5 * 60 * 1000;
 const DISRUPTED_STATUSES = new Set(["running", "fail", "trunc"]);
 
+export type IncompleteKind = "disrupted" | "plan-incomplete" | "unclosed";
+
+export interface IncompleteReport {
+  sessionId: string;
+  kind: IncompleteKind;
+  idle_ms: number;
+  suspect?: boolean;
+  pending_subtasks?: string[];
+  marker_kind?: "absent" | "corrupt";
+}
+
+function collectPendingSubtasks(plan: BudgetState["active_plan"]): string[] {
+  if (!plan || !Array.isArray(plan.subtasks)) return [];
+  return plan.subtasks.filter((s) => s.status !== "done" && s.status !== "failed").map((s) => s.id);
+}
+
+async function computeLatestActivityMs(
+  sessionPath: string,
+  budgetState: BudgetState,
+  dirStat: Stats,
+): Promise<{ latest: number; suspect: boolean }> {
+  let latest = 0;
+  for (const d of budgetState.dispatches) {
+    const t = Date.parse(d.ended_at);
+    if (Number.isFinite(t) && t > latest) latest = t;
+  }
+  const bcDir = join(sessionPath, "breadcrumbs");
+  try {
+    const bcNames = await readdir(bcDir);
+    for (const f of bcNames) {
+      if (!f.endsWith(".md")) continue;
+      try {
+        const stf = await stat(join(bcDir, f));
+        if (stf.mtimeMs > latest) latest = stf.mtimeMs;
+      } catch {
+        /* skip */
+      }
+    }
+  } catch {
+    /* no breadcrumbs dir */
+  }
+  let suspect = false;
+  if (latest === 0) {
+    latest = dirStat.mtimeMs;
+    if (latest === 0) suspect = true;
+  }
+  return { latest, suspect };
+}
+
+function markerKindForReport(
+  kind: "absent" | "corrupt" | "structured",
+): "absent" | "corrupt" | undefined {
+  if (kind === "absent" || kind === "corrupt") return kind;
+  return undefined;
+}
+
 /**
- * Surface sessions that likely need recovery attention.
- *
- * A session is reported only when ALL of the following hold:
- *   - it is not the current session (per `opts.currentSessionId`)
- *   - no `.session.done` marker exists
- *   - its budget file exists AND contains at least one dispatch with a
- *     disrupted status (`running`, `fail`, or `trunc`)
- *   - latest activity (max of budget `ended_at` and breadcrumb mtimes) is
- *     older than `opts.staleAfterMs` (defaults to 5 minutes)
- *
- * Sessions where every dispatch is `ok` are considered cleanly finished
- * (even without the marker) and are NOT reported — this prevents the hook
- * output from being polluted by historical happy-path sessions.
+ * Surface sessions that likely need recovery attention (disrupted dispatches,
+ * pending plan subtasks, or all-ok sessions missing a proper `.session.done`).
  */
 export async function detectIncompleteSessions(
   cwd: string,
   opts?: { staleAfterMs?: number; currentSessionId?: string },
-): Promise<string[]> {
+): Promise<IncompleteReport[]> {
   const staleAfter = opts?.staleAfterMs ?? STALE_SESSION_MS;
   const base = join(cwd, ".cursor-session");
   let names: string[];
@@ -383,61 +467,84 @@ export async function detectIncompleteSessions(
     return [];
   }
 
-  const disruptedIds: string[] = [];
+  const results: IncompleteReport[] = [];
+  const now = Date.now();
 
   for (const name of names) {
     if (RESERVED_TOP.has(name)) continue;
+    if (!isValidSessionId(name)) continue;
     if (opts?.currentSessionId && name === opts.currentSessionId) continue;
-    const candidate = join(base, name);
+
+    const sessionPath = join(base, name);
     let st: Stats;
     try {
-      st = await stat(candidate);
+      st = await stat(sessionPath);
     } catch {
       continue;
     }
     if (!st.isDirectory()) continue;
 
-    const sessionPath = candidate;
-    try {
-      await access(join(sessionPath, SESSION_DONE_FILENAME));
-      continue;
-    } catch {
-      /* no marker */
-    }
+    const marker = await readSessionMarker(sessionPath);
+    if (sessionMarkerIndicatesClosed(marker)) continue;
 
     const budgetState = await readBudget(cwd, name);
     if (!budgetState) continue;
-    if (budgetState.dispatches.length === 0) continue;
-    const hasDisruption = budgetState.dispatches.some((d) => DISRUPTED_STATUSES.has(d.status));
-    if (!hasDisruption) continue;
+    if (budgetState.dispatches.length === 0 && !budgetState.active_plan) continue;
 
-    let latest = 0;
-    for (const d of budgetState.dispatches) {
-      const t = Date.parse(d.ended_at);
-      if (Number.isFinite(t) && t > latest) latest = t;
+    const hasDisrupted = budgetState.dispatches.some((d) => DISRUPTED_STATUSES.has(d.status));
+    const planPending = collectPendingSubtasks(budgetState.active_plan);
+    const { latest, suspect: latestSuspect } = await computeLatestActivityMs(
+      sessionPath,
+      budgetState,
+      st,
+    );
+    const idle = now - latest;
+    const mk = markerKindForReport(marker.kind);
+
+    if (marker.kind === "corrupt" && idle >= staleAfter) {
+      results.push({
+        sessionId: name,
+        kind: "unclosed",
+        idle_ms: idle,
+        suspect: true,
+        marker_kind: "corrupt",
+      });
+      continue;
     }
 
-    const bcDir = join(sessionPath, "breadcrumbs");
-    try {
-      const bcNames = await readdir(bcDir);
-      for (const f of bcNames) {
-        if (!f.endsWith(".md")) continue;
-        try {
-          const stf = await stat(join(bcDir, f));
-          if (stf.mtimeMs > latest) latest = stf.mtimeMs;
-        } catch {
-          /* skip */
-        }
-      }
-    } catch {
-      /* no breadcrumbs dir */
+    if (hasDisrupted && idle >= staleAfter) {
+      results.push({
+        sessionId: name,
+        kind: "disrupted",
+        idle_ms: idle,
+        suspect: latestSuspect || undefined,
+        marker_kind: mk,
+      });
+      continue;
     }
 
-    if (latest === 0) continue;
-    if (Date.now() - latest < staleAfter) continue;
+    if (planPending.length > 0 && idle >= staleAfter) {
+      results.push({
+        sessionId: name,
+        kind: "plan-incomplete",
+        idle_ms: idle,
+        pending_subtasks: planPending,
+        suspect: latestSuspect || undefined,
+        marker_kind: mk,
+      });
+      continue;
+    }
 
-    disruptedIds.push(name);
+    if (!hasDisrupted && planPending.length === 0 && idle >= staleAfter) {
+      results.push({
+        sessionId: name,
+        kind: "unclosed",
+        idle_ms: idle,
+        suspect: latestSuspect || undefined,
+        marker_kind: mk,
+      });
+    }
   }
 
-  return disruptedIds;
+  return results;
 }

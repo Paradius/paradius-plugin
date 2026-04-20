@@ -1,14 +1,18 @@
+import { isBypassed } from "../lib/bypass-state.js";
 import { emit, emitError, readStdinJson } from "../lib/hook-io.js";
-import { logParadius } from "../lib/logger.js";
+import { appendLog, logParadius } from "../lib/logger.js";
+import { resolveSessionId } from "../lib/session-state.js";
+import { ShellStdinSchema } from "./hook-schemas.js";
 
 const HOOK = "before-shell-agent-deny";
 
 // Match `agent`/`cursor-agent` only when it is an actual command token:
 // 1. At command start or after a shell separator (`;`, `&&`, `||`, `|`, backtick, `$(`).
 // 2. Or preceded by a path (`/foo/agent`, `~/bin/agent`).
+// 3. Or env-prefixed / exec forms (`env FOO=1 cursor-agent`, `FOO=1 cursor-agent`, `exec cursor-agent`).
 // Avoids false positives on prose like `echo "ask the agent"`.
 const AGENT_INVOCATION =
-  /(?:^|[;&|`]|\$\()\s*(?:cursor-agent|agent)\b|(?:^|\s)\S*\/(?:cursor-)?agent\b/;
+  /(?:^|[;&|`]|\$\()\s*(?:cursor-agent|agent)\b|(?:^|\s)\S*\/(?:cursor-)?agent\b|(?:^|\s)(?:env\s+)?[A-Z_][A-Z0-9_]*=\S*\s+(?:cursor-agent|agent)\b|(?:^|\s)exec\s+(?:cursor-agent|agent)\b/;
 
 const ALLOWED_SUBCOMMANDS = [
   /\b(?:cursor-agent|agent)\s+status\b/,
@@ -19,13 +23,10 @@ const ALLOWED_SUBCOMMANDS = [
   /\b(?:cursor-agent|agent)\s+--list-models\b/,
 ];
 
-interface Stdin {
-  command?: string;
-}
-
 async function main(): Promise<void> {
   try {
-    const input = await readStdinJson<Stdin>();
+    const raw = await readStdinJson<unknown>();
+    const input = ShellStdinSchema.parse(raw);
     const cwd = process.env.PARADIUS_CWD ?? process.cwd();
     const cmd = (input.command ?? "").trim();
     if (!AGENT_INVOCATION.test(cmd)) {
@@ -36,7 +37,13 @@ async function main(): Promise<void> {
       emit({});
       return;
     }
-    logParadius(cwd, {
+    const sessionId = resolveSessionId(process.env);
+    if (await isBypassed(cwd, sessionId)) {
+      await appendLog(HOOK, cwd, { bypass: true, session_id: sessionId });
+      emit({ permission: "allow" });
+      return;
+    }
+    await logParadius(cwd, {
       event: "hook.beforeShellAgentDeny",
       cmd: cmd.slice(0, 500),
       decision: "deny",

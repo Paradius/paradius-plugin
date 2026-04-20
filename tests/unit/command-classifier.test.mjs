@@ -19,4 +19,24 @@ describe("command-classifier", () => {
     assert.equal(classify("node scripts/paradius-install.mjs"), "install-forbidden");
     assert.equal(classify("ls -la"), "unknown");
   });
+
+  it("flags catastrophic rm evasion vectors", () => {
+    assert.equal(classify("/bin/rm -rf /"), "catastrophic");
+    assert.equal(classify("rm -r -f /"), "catastrophic");
+    assert.equal(classify("bash -c 'rm -rf /'"), "catastrophic");
+    assert.equal(classify("ls; rm -rf /"), "catastrophic");
+    assert.equal(classify("echo $(rm -rf /)"), "catastrophic");
+    assert.equal(classify("rm -rf $HOME"), "catastrophic");
+    assert.equal(classify("rm -rf ~"), "catastrophic");
+    assert.equal(classify("find / -delete"), "catastrophic");
+  });
+
+  it("keeps legitimate dev workflows non-catastrophic", () => {
+    assert.notEqual(classify("rm -rf build/"), "catastrophic");
+    assert.notEqual(classify("rm -rf dist/"), "catastrophic");
+    assert.notEqual(classify("rm -rf ./node_modules"), "catastrophic");
+    assert.notEqual(classify("rm -f somefile"), "catastrophic");
+    assert.notEqual(classify("find . -name '*.log'"), "catastrophic");
+    assert.notEqual(classify("bash script.sh"), "catastrophic");
+  });
 });

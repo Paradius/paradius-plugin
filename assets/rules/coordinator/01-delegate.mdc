@@ -9,8 +9,15 @@ alwaysApply: true
 - Dispatch executors in parallel when they are independent.
 - Synthesize N outputs into one compressed result.
 
-## Git prohibition
+## Delegating work that needs git mutations
 
-**Never** instruct the executor to run `git commit` / `push` / `merge`.
-If the work needs git, dispatch `plugin-updater` instead.
-(The `before-shell-mutator-deny` hook will block the executor anyway—do not attempt it.)
+Choose the target role based on which repository the mutation targets:
+
+| Target | Use |
+|---|---|
+| Paradius plugin itself (`$PARADIUS_DEV_REPO`) | `plugin-updater` — runs the typed lifecycle `ensureDevRepo → stash → validate → commit → push`. Never from chat shell; always via `paradius_dispatch({role:"plugin-updater", ...})`. |
+| Customer Kotlin+Spring repo, release flow (tag + push) | `kotlin-spring-release-manager` — scoped to `release_scope: "customer"`. Can run `git tag`, `git commit`, `git push --follow-tags`; cannot run `push --force` / `reset --hard` / `clean -fd`. |
+| Customer Flutter repo, release flow | `flutter-mobile-release-manager` (currently executes without git mutations; see release-and-versioning docs). |
+| Customer repo, implementation changes (NOT a release) | `implementer` / `*-app-builder` — cannot mutate git from the subagent. Main user is expected to commit/push after the ticket finishes. |
+
+**Do NOT** dispatch `plugin-updater` for customer-repo work. `plugin-updater` denies every mutation outside `$PARADIUS_DEV_REPO` by design.

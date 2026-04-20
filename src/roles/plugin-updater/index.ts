@@ -11,13 +11,20 @@ import {
   type StepResult,
   runPnpmScript,
   stepFinalizeSuccess,
+  stepStashDropOwn,
   stepStashPush,
   stepValidate,
 } from "./steps.js";
 
 export type { StepResult, PnpmScript } from "./steps.js";
 export type { DevRepoConfig } from "../../lib/plugin-repo.js";
-export { stepStashPush, stepValidate, stepFinalizeSuccess, runPnpmScript } from "./steps.js";
+export {
+  stepStashPush,
+  stepStashDropOwn,
+  stepValidate,
+  stepFinalizeSuccess,
+  runPnpmScript,
+} from "./steps.js";
 export { ensureDevRepo, resolveDevRepo } from "../../lib/plugin-repo.js";
 
 export interface PluginUpdaterLifecycleInput {
@@ -61,13 +68,20 @@ export async function runPluginUpdaterLifecycle(
   const stashList = input.stashList ?? ((p: string) => readGitOutput(["-C", p, "stash", "list"]));
   const pnpm = input.pnpm ?? ((s: PnpmScript) => runPnpmScript(cfg.path, s));
 
+  let ensure: Awaited<ReturnType<typeof ensureDevRepo>>;
   try {
-    await ensureDevRepo(cfg, { runGit });
+    ensure = await ensureDevRepo(cfg, { runGit });
   } catch (e) {
     const err = e instanceof Error ? e.message : String(e);
     return {
       ok: false,
       message: `Failed at step ensureDevRepo. ${err}\nRecovery: fix network/path, then retry.`,
+    };
+  }
+  if (ensure.action === "existed-stale") {
+    return {
+      ok: false,
+      message: `Failed at step ensureDevRepo. Pull failed: ${ensure.stderr ?? "unknown"}. Recovery: inspect ${cfg.path}; fix remote/auth; retry.`,
     };
   }
 
@@ -122,6 +136,8 @@ export async function runPluginUpdaterLifecycle(
   } catch {
     // still report success for push path
   }
+
+  await stepStashDropOwn(cfg, input.sessionId, input.dispatchId, runGit, stashList);
 
   return {
     ok: true,

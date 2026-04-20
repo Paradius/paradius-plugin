@@ -1,6 +1,6 @@
 ---
 name: "writing-plans"
-description: "Use when a task has a spec, multi-step requirements, or the user asks for a plan, before touching code. Decides between planning inline vs dispatching the `planner` coordinator."
+description: "Use when requirements need a written plan before any code changes."
 ---
 
 # Writing plans

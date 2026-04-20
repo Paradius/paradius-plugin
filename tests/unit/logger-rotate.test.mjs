@@ -35,7 +35,7 @@ describe("logParadius rotation", () => {
     });
     await writeFile(nd, `${first}\n${"x".repeat(250)}\n`, "utf8");
 
-    logParadius(dir, { event: "after-rotate", n: 2 });
+    await logParadius(dir, { event: "after-rotate", n: 2 });
 
     assert.ok(!existsSync(nd) || (await readFile(nd, "utf8")).includes("after-rotate"));
 

@@ -79,3 +79,31 @@ export async function stepFinalizeSuccess(
   await runGit(["-C", cfg.path, "push", "origin", "main"]);
   return { ok: true, output: "stash popped, committed, pushed to origin/main" };
 }
+
+/** Best-effort: drop stash entries created for this session/dispatch (marker in message). */
+export async function stepStashDropOwn(
+  cfg: DevRepoConfig,
+  sessionId: string,
+  dispatchId: string,
+  runGit: GitSpawnFn,
+  stashList: (repoPath: string) => Promise<string>,
+): Promise<StepResult> {
+  const marker = `${STASH_MARKER}${sessionId}:${dispatchId}`;
+  const out = await stashList(cfg.path);
+  const lines = out.split("\n");
+  const targets: string[] = [];
+  for (const line of lines) {
+    const match = line.match(/^(stash@\{\d+\}): .*paradius-updater:([^:]+):([^ ]+)/);
+    if (match && match[2] === sessionId && match[3] === dispatchId) {
+      targets.push(match[1]);
+    }
+  }
+  for (const ref of targets.reverse()) {
+    try {
+      await runGit(["-C", cfg.path, "stash", "drop", ref]);
+    } catch {
+      /* best-effort */
+    }
+  }
+  return { ok: true, output: `dropped ${targets.length} stash ref(s)` };
+}

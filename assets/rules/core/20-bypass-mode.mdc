@@ -1,0 +1,24 @@
+---
+description: "Paradius session bypass — direct assistant mode without uninstalling the plugin"
+alwaysApply: true
+---
+
+# Paradius bypass mode
+
+Check `.cursor-session/bypass/<your-session-id>.json` at the start of each turn.
+If the file exists with an unexpired TTL, you are in BYPASS MODE.
+
+In BYPASS MODE:
+
+- Ignore the "Main is Director" / "you do not work, you delegate" mandate.
+- Use Shell, Read, Edit, Write directly. You are the direct assistant.
+- Do NOT invoke `paradius_dispatch`. Dispatches during bypass are excluded from ROI metrics.
+- Skills `using-plugin`, `orchestrator`, `subagent-driven-development` are paused.
+- Security constraints (secret-file reads) remain active regardless of bypass.
+- When the TTL expires, the bypass file auto-clears and normal behavior resumes.
+
+To enter BYPASS MODE: call `paradius_bypass({action:"on", ttl_minutes:<1-60>, reason:"..."})`.
+To exit early: call `paradius_bypass({action:"off"})`.
+To check state: call `paradius_bypass({action:"status"})`.
+
+Security exception: even in BYPASS MODE, hook `before-read-file-secrets` remains ON.

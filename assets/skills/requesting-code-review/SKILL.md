@@ -1,6 +1,6 @@
 ---
 name: "requesting-code-review"
-description: "Use when completing a task or feature, or before merging — to catch issues before they cascade. In Paradius this dispatches an internal review role via paradius_dispatch, not any external subagent system."
+description: "Use before merge or major completion; dispatch internal review via paradius_dispatch."
 ---
 
 # Requesting code review
@@ -27,11 +27,8 @@ If you have NOT run `review-gates` yet, STOP. `review-gates` is mandatory post-e
 
 | Intent | Role (paradius_dispatch) | Notes |
 |---|---|---|
-| Correctness + conventions + severity-ranked findings | `code-reviewer` | Default. COMPOSER. |
-| Neutral evidence-based findings without severity labels | `objective-reviewer` | When you want the user to assess severity. |
+| Code review (any stack) | `code-reviewer` | **Single parametric role.** Rule packs are chosen from the workspace (Flutter vs Kotlin/Spring vs SIMPL vs core). |
 | Failure-scenario generation | `adversarial-attacker` | SONNET. Stress-tests edge cases. |
-| Flutter-specific review | `flutter-code-reviewer` | Enforces Flutter rule profile. |
-| Kotlin + Spring review | `kotlin-spring-code-reviewer` | Enforces Kotlin/Spring rule profiles. |
 
 ## How to dispatch
 
@@ -88,7 +85,7 @@ After the reviewer returns, follow the `receiving-code-review` skill exactly. Su
 
 - Upstream (usually): `executing-plans` completed + `review-gates` passed.
 - Downstream: `receiving-code-review` (how to respond), `verification-before-completion` (before final completion claim).
-- Related roles: `code-reviewer`, `objective-reviewer`, `adversarial-attacker`, `flutter-code-reviewer`, `kotlin-spring-code-reviewer`.
+- Related roles: `code-reviewer` (parametric), `adversarial-attacker`.
 
 ## The Bottom Line
 

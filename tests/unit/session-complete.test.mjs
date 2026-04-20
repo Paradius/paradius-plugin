@@ -33,10 +33,11 @@ describe("writeSessionDone", () => {
     assert.equal(body.outcome, "gates-passed");
   });
 
-  it("default body has completed_at ISO string and outcome 'other'", async () => {
+  it("default body has version 1, completed_at ISO string and outcome 'other'", async () => {
     const markerPath = await writeSessionDone(root);
     const raw = await readFile(markerPath, "utf8");
     const body = JSON.parse(raw);
+    assert.equal(body.version, 1);
     assert.equal(typeof body.completed_at, "string");
     assert.ok(
       !Number.isNaN(Date.parse(body.completed_at)),

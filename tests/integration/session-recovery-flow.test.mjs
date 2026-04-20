@@ -63,7 +63,7 @@ describe("session recovery flow (integration)", () => {
     await utimes(bcPath, old, old);
 
     const incomplete = await detectIncompleteSessions(cwd, { currentSessionId: "other-session" });
-    assert.ok(incomplete.includes(sessionId));
+    assert.ok(incomplete.some((r) => r.sessionId === sessionId));
 
     const summary = await reconstruct(sessionId, { cwd });
     assert.ok(summary.activePlan);
@@ -78,6 +78,6 @@ describe("session recovery flow (integration)", () => {
     await writeSessionDone(sdir, { outcome: "gates-passed" });
 
     const afterDone = await detectIncompleteSessions(cwd, { currentSessionId: "other-session" });
-    assert.ok(!afterDone.includes(sessionId));
+    assert.ok(!afterDone.some((r) => r.sessionId === sessionId));
   });
 });

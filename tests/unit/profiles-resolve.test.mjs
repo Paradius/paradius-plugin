@@ -37,6 +37,14 @@ describe("resolveProfile — input override", () => {
     assert.deepEqual(result, { profile: "simpl", source: "env" });
   });
 
+  it("PARADIUS_ACTIVE_PROFILE wins over PARADIUS_PROFILE when input.profile is undefined", async () => {
+    const result = await resolveProfile({}, workspace, {
+      PARADIUS_ACTIVE_PROFILE: "simpl",
+      PARADIUS_PROFILE: "core",
+    });
+    assert.deepEqual(result, { profile: "simpl", source: "active_profile" });
+  });
+
   it("falls back to marker detection when input.profile is undefined and no env", async () => {
     await writeFile(join(workspace, ".paradius-profile"), "simpl\n");
     const result = await resolveProfile({}, workspace, {});

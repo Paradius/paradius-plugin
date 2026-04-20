@@ -4,8 +4,8 @@ import { RuleTokenSchema } from "../workspace/rule-tokens.js";
 
 /**
  * Schema for a single role configuration. The table itself lives in
- * {@link ./roles-data.ts}; runtime validation + accessors live in
- * {@link ./roles.ts}. Split so each file has one responsibility
+ * {@link ./data.ts}; runtime validation + accessors live in
+ * {@link ./index.ts}. Split so each file has one responsibility
  * (schema vs data vs API).
  */
 export const RoleConfigSchema = z.object({
@@ -28,7 +28,15 @@ export const RoleConfigSchema = z.object({
   max_dispatches_per_session: z.number().positive().optional(),
   timeout_ms: z.number().positive().optional(),
   permission_policy: z.enum(["strict-read-only", "standard", "permissive"]).optional(),
-  /** Coordinator body markdown path (relative to plugin root). */
+  /**
+   * Optional pointer to a Markdown file under `assets/agents/` whose body is
+   * injected into the role's system prompt.
+   *
+   * Intentionally unique to `plugin-updater`. Every other role's body is derived
+   * from `assets/agents/<role>.md` by convention. The plugin-updater lifecycle is
+   * typed code (`src/roles/plugin-updater/index.ts`), not a prompt; `body_path`
+   * documents that lifecycle for readers beside the implementation.
+   */
   body_path: z.string().optional(),
   /** Glob or path hint for knowledge docs (documentation; loaders may ignore). */
   knowledge_docs: z.string().optional(),
@@ -36,6 +44,12 @@ export const RoleConfigSchema = z.object({
   git_scope: z.enum(["none", "full"]).optional(),
   /** When true, git mutators are scoped to $PARADIUS_DEV_REPO only. */
   dev_repo_only: z.boolean().optional(),
+  /**
+   * Optional release pipeline scope for shell mutator policy.
+   * `dev` parallels legacy `dev_repo_only` (plugin dev repo only).
+   * `customer` allows tag/commit/push in a customer workspace outside the dev repo.
+   */
+  release_scope: z.enum(["dev", "customer"]).optional(),
 });
 
 export type RoleConfig = z.infer<typeof RoleConfigSchema>;

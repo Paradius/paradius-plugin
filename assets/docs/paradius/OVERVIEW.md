@@ -10,8 +10,8 @@
 
 - **What**: Cursor plugin that imposes a deterministic 3-tier LLM runtime on top of a normal Cursor chat.
 - **Why**: Cursor native can't enforce "Main never picks code", "executor never runs Opus", "dispatch budget respected", "MCP result stays small". Paradius enforces via hooks (fail-closed) + rules (soft).
-- **How**: `sessionStart` hook injects main rules + docs-sync; MCP server (`paradius_dispatch`) spawns `cursor-agent --print` subagents per role; hooks gate every tool call; breadcrumbs + NDJSON log capture audit.
-- **Audience**: Gabriel (main chat, Opus-tier) + other AI assistants operating against the same workspace.
+- **How**: `sessionStart` hook injects main rules + docs-sync; MCP server (`paradius_dispatch`) spawns `cursor-agent --print` subagents per role (falls back to `agent` on PATH); hooks gate every tool call; breadcrumbs + NDJSON log capture audit.
+- **Audience**: Main session (Opus-tier) + other AI assistants operating against the same workspace.
 - **Status**: v2 alpha (`PLUGIN_VERSION = "2.0.0-alpha.0"`).
 
 ---
@@ -20,7 +20,7 @@
 
 ```mermaid
 flowchart TD
-  client[Client human] -- prompts --> main[Main chat / Gabriel / Opus 4.7]
+  client[Client human] -- prompts --> main[Main chat / Opus 4.7]
   main -- paradius_dispatch --> coord[Coordinator / Sonnet]
   main -- paradius_dispatch --> exec[Executor / Composer-2]
   coord -- paradius_dispatch × N --> exec2[Executors]
@@ -41,11 +41,20 @@ flowchart TD
 
 ## 3. Tiers
 
+<!-- paradius:gen section="roles-summary" -->
+| Tier | Count |
+|---|---|
+| Coordinator | 2 |
+| Executor | 17 |
+
+**Total: 19 roles** (auto-generated from `src/config/roles/data.ts`).
+<!-- /paradius:gen -->
+
 | Tier | Who | Model alias | Model id | Allowed | Forbidden | Result cap |
 |---|---|---|---|---|---|---|
-| `main` | Gabriel (this chat) | — (Opus implicit) | — | think, plan, talk to client, `AskQuestion`, ≤3 tiny Read/Grep before mutator dispatch, dispatch | pick code, `Task` tool, `cursor-agent` shell, nested in ROLES table | — |
-| `coordinator` | Pedrito (`planner`, `plugin-updater`) | `SONNET` | `claude-4.6-sonnet-medium-thinking` | decompose, dispatch execs, dispatch other coords (divide+conquer), synthesize | pick code directly, read docs directly (delegate), be Opus | ≤2000 tokens |
-| `executor` | Interno (16 roles) | `COMPOSER` (default) / `SONNET` (heavy) | `composer-2` / `claude-4.6-sonnet-medium-thinking` | read, write, run tests, investigate ONE atomic task | dispatch other roles, be Opus | ≤2000 tokens |
+| `main` | Main session (this chat) | — (Opus implicit) | — | think, plan, talk to client, `AskQuestion`, ≤3 tiny Read/Grep before mutator dispatch, dispatch | pick code, `Task` tool, `cursor-agent` shell, nested in ROLES table | — |
+| `coordinator` | Coordinator tier (`planner`, `plugin-updater`) | `SONNET` | `claude-4.6-sonnet-medium-thinking` | decompose, dispatch execs, dispatch other coords (divide+conquer), synthesize | pick code directly, read docs directly (delegate), be Opus | ≤2000 tokens |
+| `executor` | Executor tier (role pool) | `COMPOSER` (default) / `SONNET` (heavy) | `composer-2` / `claude-4.6-sonnet-medium-thinking` | read, write, run tests, investigate ONE atomic task | dispatch other roles, be Opus | ≤2000 tokens |
 
 - No depth cap on nested dispatch. Only invariant: no Opus downstream of Main.
 - Model roster hard-coded in [`src/config/workspace/models.ts`](../../../src/config/workspace/models.ts). `SONNET_LIGHT` (`claude-4.5-sonnet-thinking`) is the only fallback.
@@ -53,6 +62,27 @@ flowchart TD
 ---
 
 ## 4. Components inventory
+
+### Auto-generated counts (models + knowledge packs)
+
+<!-- paradius:gen section="models" -->
+**Model aliases: 3**
+
+| Alias | CLI model id |
+|---|---|
+| `COMPOSER` | `composer-2` |
+| `SONNET` | `claude-4.6-sonnet-medium-thinking` |
+| `SONNET_LIGHT` | `claude-4.5-sonnet-thinking` |
+
+No Opus alias: Main session may be Opus (implicit); declared roles must not (enforced by `nested-opus-guard.ts`).
+<!-- /paradius:gen -->
+
+<!-- paradius:gen section="knowledge-packs" -->
+| Pack | Mini-guides | `_index.md` | `OVERVIEW.md` |
+|---|---|---|---|
+| `design-patterns` | 22 | yes | no |
+| `kotlin-spring` | 9 | yes | yes |
+<!-- /paradius:gen -->
 
 | Kind | Count | Path | Consumed by |
 |---|---|---|---|
@@ -62,11 +92,11 @@ flowchart TD
 | Profile rules (flutter / simpl) | 8 + 13 | [`assets/rules/flutter/`](../../rules/flutter/), [`assets/rules/simpl/`](../../rules/simpl/) | Flutter roles with capability tokens |
 | Profile rules (kotlin + kotlin-simpl + spring + simpl-spring) | 6 + 4 + 8 + 6 | [`assets/rules/kotlin/`](../../rules/kotlin/), [`assets/rules/kotlin-simpl/`](../../rules/kotlin-simpl/), [`assets/rules/spring/`](../../rules/spring/), [`assets/rules/simpl-spring/`](../../rules/simpl-spring/) | Kotlin-Spring roles; `kotlin-simpl/` co-loads when `simpl-spring` capability active (`CAPABILITY_SIBLINGS` in `src/lib/rule-loader.ts`) |
 | Internals docs | 1+ | [`assets/docs/internals/`](../internals/) | `plugin-updater` role only |
-| Shared docs | this + `design-patterns/` (22 patterns + `_index.md`) + `kotlin-spring/` (9 mini-guides + `_index.md` + `OVERVIEW.md`) + profile docs | [`assets/docs/paradius/`](./) | all tiers (auto-synced to workspace) |
-| Skills | 11 | [`assets/skills/`](../../skills/) | Main chat |
+| Shared docs | this + `design-patterns/` + `kotlin-spring/` (counts in §4 knowledge-packs table) + profile docs | [`assets/docs/paradius/`](./) | all tiers (auto-synced to workspace) |
+| Skills | 12 | [`assets/skills/`](../../skills/) | Main chat |
 | Hooks | 8 | [`src/hooks/`](../../../src/hooks/) + [`hooks.json`](../../../hooks.json) | Cursor runtime |
 | MCP tools | 3 | [`src/mcp-server/tools/`](../../../src/mcp-server/tools/) | Main + coordinators |
-| Roles | 23 | [`src/config/roles/data.ts`](../../../src/config/roles/data.ts) | dispatcher |
+| Roles | 19 | [`src/config/roles/data.ts`](../../../src/config/roles/data.ts) | dispatcher |
 | CLIs | `paradius` (`recover` / `metrics` / `analytics`), `paradius-attach`, `paradius-install`, `paradius-doctor` | [`src/cli/`](../../../src/cli/), [`src/bin/`](../../../src/bin/), [`scripts/`](../../../scripts/) | human + plugin-updater |
 | Analytics dashboard | 1 server + 1 static HTML | [`src/dashboard/server.ts`](../../../src/dashboard/server.ts), [`src/dashboard/index.html`](../../../src/dashboard/index.html) | human (local browser on `127.0.0.1`) |
 
@@ -76,50 +106,48 @@ flowchart TD
 
 Source of truth: [`src/config/roles/data.ts`](../../../src/config/roles/data.ts). Tier + model are contractual.
 
-### Coordinators (2)
+<!-- paradius:gen section="roles-catalog" -->
+### core
 
-| Role | Model | MCPs | Purpose |
+| Role | Tier | Model | MCPs |
 |---|---|---|---|
-| `planner` | SONNET | `paradius` | Generic coordinator: decomposes tasks, dispatches executors, returns synthesized plan/result. Default coord when Main needs help thinking. |
-| `plugin-updater` | SONNET | `paradius`, `context7` | Special coordinator with sandbox→validate→commit→push lifecycle over `$PARADIUS_DEV_REPO`. Only role allowed to mutate the plugin itself. `dev_repo_only: true`. |
+| `adversarial-attacker` | executor | SONNET | — |
+| `analogy-builder` | executor | COMPOSER | — |
+| `code-reviewer` | executor | COMPOSER | — |
+| `docs-researcher` | executor | COMPOSER | `context7` |
+| `enforcer` | executor | SONNET | — |
+| `explore` | executor | COMPOSER | — |
+| `implementer` | executor | SONNET | `dart?`, `figma?` |
+| `perspective-architect` | executor | SONNET | — |
+| `planner` | coordinator | SONNET | `paradius` |
+| `structured-explainer` | executor | COMPOSER | — |
+| `verifier` | executor | COMPOSER | — |
 
-### Executors — read-only / investigate (9)
+### flutter
 
-| Role | Model | MCPs | Rules | Purpose |
-|---|---|---|---|---|
-| `explore` | COMPOSER | — | core | Map codebase, list files, skim structure. `strict-read-only`. |
-| `verifier` | COMPOSER | — | core | Verify acceptance criteria against evidence. `standard`. |
-| `code-reviewer` | COMPOSER | — | core + flutter? + simpl? | Audit diffs/files; no writes. |
-| `objective-reviewer` | COMPOSER | — | core + flutter? | Pattern/convention compliance audit. |
-| `docs-researcher` | COMPOSER | `context7` | core | Fetch external library docs via Context7 MCP. |
-| `analogy-builder` | COMPOSER | — | — | Real-world parallels for tech concepts. |
-| `structured-explainer` | COMPOSER | — | — | Progressive decomposition of concepts. |
-| `outlier` | SONNET | `context7` | core | Out-of-the-box brainstorming partner de Gabriel. Lee 22 mini-guías de design patterns (refactoring.guru). Propone perspectivas de categorías distintas + "outlier take" (ángulo no-clásico). Cita pattern + trade-off + límite. |
-| `flutter-code-reviewer` | COMPOSER | — | core + flutter | Flutter-specific review. |
+| Role | Tier | Model | MCPs |
+|---|---|---|---|
+| `flutter-app-builder` | executor | SONNET | `dart`, `figma?` |
+| `flutter-mobile-release-manager` | executor | SONNET | `dart` |
+| `flutter-test-writer` | executor | SONNET | `dart` |
 
-### Executors — modify / reason (8)
+### kotlin-spring
 
-| Role | Model | MCPs | Rules | Purpose |
-|---|---|---|---|---|
-| `perspective-architect` | SONNET | — | core + flutter? + simpl? | Design implementation plan for a specific scope. |
-| `implementer` | SONNET | `dart?`, `figma?` | core + flutter? + simpl? | Writes code per a plan. `max_dispatches_per_session: 20`. |
-| `enforcer` | SONNET | — | core + flutter? + simpl? | Challenges a plan for shortcuts / debt / rule violations. |
-| `adversarial-attacker` | SONNET | — | core | Constructs failure scenarios to stress-test. |
-| `flutter-app-builder` | SONNET | `dart`, `figma?` | core + flutter + simpl? | Full Flutter feature implementation. |
-| `flutter-test-writer` | SONNET | `dart` | core + flutter? + simpl? | Writes Dart/Flutter tests. |
-| `flutter-mobile-release-manager` | SONNET | `dart` | core + flutter | Prepares Android/iOS release. |
-| `plugin-architect` | SONNET | — | core | Designs components for a new Cursor plugin. |
+| Role | Tier | Model | MCPs |
+|---|---|---|---|
+| `kotlin-spring-app-builder` | executor | SONNET | `context7` |
+| `kotlin-spring-release-manager` | executor | SONNET | `context7?` |
+| `kotlin-spring-test-writer` | executor | SONNET | `context7?` |
 
-### Executors — Kotlin+Spring (4)
+### plugin-internal
 
-| Role | Model | MCPs | Rules | Purpose |
-|---|---|---|---|---|
-| `kotlin-spring-app-builder` | SONNET | `context7`, `paradius?` | core + kotlin + spring + simpl-spring? | Implements features in Spring Boot apps (`sss`/`rgz`/`rgado` shape) and adds adapters/ports in `simpl-spring-*` libs. Mirrors `flutter-app-builder`. `max_dispatches_per_session: 20`. |
-| `kotlin-spring-code-reviewer` | COMPOSER | — | core + kotlin + spring + simpl-spring? | Reads diffs against Konsist conventions + rule profiles. Flags MVC→WebFlux introductions, MockK intrusions, raw `KafkaTemplate` in services. `strict-read-only`. |
-| `kotlin-spring-test-writer` | SONNET | `context7?` | core + kotlin + spring? + simpl-spring? | Writes JUnit 5 + Mockito + AssertJ + Konsist tests; integrates Testcontainers. `spring?` allows testing pure-Kotlin libs. |
-| `kotlin-spring-release-manager` | SONNET | `context7?` | core + kotlin + spring + simpl-spring? | JVM analog of mobile release manager. Drives `git-semver-plugin` 0.14.0, `springBoot.buildInfo`, Maven publish, `USE_LOCAL_LIBS` toggle. No app-store flow. |
+| Role | Tier | Model | MCPs |
+|---|---|---|---|
+| `plugin-architect` | executor | SONNET | — |
+| `plugin-updater` | coordinator | SONNET | `paradius`, `context7` |
+<!-- /paradius:gen -->
 
-- Knowledge-docs pool: [`assets/docs/paradius/kotlin-spring/`](../kotlin-spring/) — 10 mini-guides cited by the roles.
+- Knowledge-docs pool: [`assets/docs/paradius/kotlin-spring/`](../kotlin-spring/) — see the knowledge-packs table in §4 for the current mini-guide count per pack.
 - `kotlin/` is canonical (Effective Kotlin); `kotlin-simpl/` is observational (SIMPL Kotlin dialect) and auto-loads whenever `simpl-spring` capability is active.
 
 - Tokens ending in `?` (e.g. `flutter?`, `simpl?`) mean capability-conditional: loaded iff the workspace profile matches.
@@ -135,7 +163,8 @@ Source: [`assets/skills/*/SKILL.md`](../../skills/). Discovered by Cursor, invok
 |---|---|
 | [`using-plugin`](../../skills/using-plugin/SKILL.md) | Start of any session — establishes director behavior. |
 | [`orchestrator`](../../skills/orchestrator/SKILL.md) | Route incoming task: classify as inline / dispatch-planner / dispatch-executor / execute-plan. |
-| [`brainstorming`](../../skills/brainstorming/SKILL.md) | Before any creative work — gates understanding via `AskQuestion`. May auto-dispatch `outlier` at end of divergence. |
+| [`brainstorming`](../../skills/brainstorming/SKILL.md) | Before any creative work — gates understanding via `AskQuestion`. |
+| [`outlier-brainstorm`](../../skills/outlier-brainstorm/SKILL.md) | Divergent design brainstorming — uses the 22 design-pattern mini-guides (replaces the removed `outlier` **role**; invoke as a skill, not `paradius_dispatch`). |
 | [`writing-plans`](../../skills/writing-plans/SKILL.md) | Multi-step task with spec — decide inline plan vs dispatch `planner`. Enforces RED/GREEN pairing for implementation subtasks. |
 | [`test-driven-development`](../../skills/test-driven-development/SKILL.md) | Any implementation task — RED test first, GREEN implementation second. `HARD-GATE`; `FORBIDDEN-VOCABULARY`. Companion: `testing-anti-patterns.md`. |
 | [`executing-plans`](../../skills/executing-plans/SKILL.md) | Approved plan ready to execute — dispatches subtasks in order; `HARD-GATE` on out-of-order execution. |
@@ -147,24 +176,30 @@ Source: [`assets/skills/*/SKILL.md`](../../skills/). Discovered by Cursor, invok
 
 Planning + verification disciplines also live as **coordinator rules** ([`03-plan-before-dispatch.mdc`](../../rules/coordinator/03-plan-before-dispatch.mdc), [`04-verify-executor-output.mdc`](../../rules/coordinator/04-verify-executor-output.mdc)) so they enforce at the middle tier too.
 
-Execution loop (`orchestrator → writing-plans → test-driven-development → executing-plans → review-gates → verification-before-completion`) has an invariant integration test at [`tests/unit/execution-loop-integration.test.mjs`](../../../tests/unit/execution-loop-integration.test.mjs) verifying gates fail when they should.
+Execution loop (`orchestrator → writing-plans → test-driven-development → executing-plans → review-gates → verification-before-completion`) is covered by the runtime breadcrumb-order test [`tests/integration/execution-loop-runtime.test.mjs`](../../../tests/integration/execution-loop-runtime.test.mjs) (full path vs coordination-shortcut).
 
 ---
 
 ## 7. Hooks catalog
 
-Source: [`hooks.json`](../../../hooks.json) + [`src/hooks/`](../../../src/hooks/). All `failClosed: true` unless noted.
+Source: [`hooks.json`](../../../hooks.json) + [`src/hooks/`](../../../src/hooks/). Fail-closed policy per hook is listed in the hook table below; it is auto-generated from `hooks.json`. Some hooks (`afterMCPExecution`, `preCompact`, `preToolUse`, `sessionStart`) are fail-open by design — see plan A for the explicit trade-offs.
 
-| Event | Hook file | Matcher | Enforces | Decision |
+<!-- paradius:gen section="hooks" -->
+| Event | Hook | Matcher | failClosed | Timeout |
 |---|---|---|---|---|
-| `sessionStart` | `session-start.ts` | — | Load main rules, sync docs, purge old attachments, report budget, detect stale sessions, export env | `env` + `additional_context` |
-| `preToolUse` | `pre-tool-task-deny.ts` | `Task` | Block native `Task` tool; force dispatch via MCP | `deny` always |
-| `beforeMCPExecution` | `before-mcp-dispatch.ts` | `paradius_dispatch` | Role valid, no-Opus-nested, budget OK, intent gate (read→allow, modify→ask/state) | `allow` / `ask` / `deny` |
-| `afterMCPExecution` | `after-mcp-dispatch.ts` | `paradius_dispatch` | Token cap: ≤2000 soft / ≤3000 hard ceiling → truncate or fail; append `[PARADIUS_STATUS]` block | passthrough / mutate output / `deny` |
-| `beforeShellExecution` | `before-shell-mutator-deny.ts` | — | Classify shell cmd (safe/mutator-local/mutator-remote/catastrophic/install-forbidden), apply policy | `allow` / `ask` / `deny` |
-| `beforeShellExecution` | `before-shell-agent-deny.ts` | `(^\|\\s\|/)(cursor-agent\|agent)(\\s\|$)` | Block direct `agent` / `cursor-agent` CLI; allow diagnostic subcommands | `deny` or passthrough |
-| `beforeReadFile` | `before-read-file-secrets.ts` | `\\.env$\|\\.env\\.[^./]+$\|credentials\|\\.key$\|\\.pem$\|id_rsa\|id_dsa\|secrets\\.json` | Protect secrets from agent reads | `deny` |
-| `preCompact` | `pre-compact-warn.ts` | — | Warn before Cursor compacts context (non-fail) | advisory |
+| afterMCPExecution | `after-mcp-dispatch` | `paradius_dispatch` | no | — |
+| beforeMCPExecution | `before-mcp-dispatch` | `paradius_dispatch` | yes | 10s |
+| beforeReadFile | `before-read-file-secrets` | `\.env|\.envrc|credentials|secrets\.json|\.key|\.pem|id_rsa|id_dsa|id_ed25519|id_ecdsa|id_ed25519_sk|id_ecdsa_sk|kubeconfig|\.npmrc|\.netrc|\.pypirc|\.tfvars|\.tfstate|application_default|firebase-service|\.kube` | yes | — |
+| beforeShellExecution | `before-shell-agent-deny` | `(^|[;&|`]|\$\(|\s)(cursor-agent|agent)(\s|$)|(^|\s)\S*/(?:cursor-)?agent(\s|$)` | yes | — |
+| beforeShellExecution | `before-shell-mutator-deny` | — | yes | — |
+| preCompact | `before-compact-warn` | — | no | — |
+| preToolUse | `before-tool-task-deny` | `Task` | yes | — |
+| sessionStart | `session-start` | — | no | — |
+
+**failClosed coverage: 63%** — omitting: `after-mcp-dispatch`, `before-compact-warn`, `session-start`.
+
+_(Auto-generated from `hooks.json`. Any claim of "all failClosed" above must match this table or the build fails.)_
+<!-- /paradius:gen -->
 
 Shell policy table (see [`src/lib/shell-mutator-policy.ts`](../../../src/lib/shell-mutator-policy.ts) + [`src/lib/command-classifier.ts`](../../../src/lib/command-classifier.ts)):
 
@@ -182,10 +217,12 @@ Shell policy table (see [`src/lib/shell-mutator-policy.ts`](../../../src/lib/she
 
 Exposed by the MCP server at [`src/mcp-server/server.ts`](../../../src/mcp-server/server.ts).
 
+**Why keep `paradius_dispatch` instead of the native `Task` tool?** See ADR [`001-task-vs-paradius-dispatch.md`](../../../../docs/plugin-refactor-v2/ADRs/001-task-vs-paradius-dispatch.md) (repository docs; cascade + budget + hooks rationale).
+
 ### `paradius_dispatch`
 
 ```ts
-input  { role: string; task: string; context?: string[]; profile?: "simpl"|"core"; timeout_ms?: number; subtaskId?: string }
+input  { role: string; task: string; context?: string[]; profile?: "simpl"|"core"; timeout_ms?: number; subtask_id?: string }
 output {
   ok: boolean; result: string; session_id: string; duration_ms: number;
   usage: { input: number; output: number; cacheRead: number };
@@ -196,7 +233,7 @@ output {
 }
 ```
 
-Runs the role's configured model via `cursor-agent --print --model <id>` under subagent env (`PARADIUS_SUBAGENT_SESSION=1`, `PARADIUS_SUBAGENT_ROLE=<role>`, `PARADIUS_PARENT_DISPATCH_ID=<id>`, `PARADIUS_SUBTASK_ID=<id>`). Gated by `before-mcp-dispatch` hook; output capped by `after-mcp-dispatch` hook. `decisions` are parsed from a fenced `paradius-decisions` JSON block in the assistant output by `tryParseDecisionsFromAssistantText` ([`src/dispatcher/extract-plan.ts`](../../../src/dispatcher/extract-plan.ts)); when present they're propagated to the breadcrumb and (if `subtaskId` was set) to `budget.active_plan.subtasks[i].decisions`.
+Runs the role's configured model via `cursor-agent --print --model <id>` (or `agent` if only that is on PATH) under subagent env (`PARADIUS_SUBAGENT_SESSION=1`, `PARADIUS_SUBAGENT_ROLE=<role>`, `PARADIUS_PARENT_DISPATCH_ID=<id>`, `PARADIUS_SUBTASK_ID=<id>`). Gated by `before-mcp-dispatch` hook; output capped by `after-mcp-dispatch` hook. `decisions` are parsed from a fenced `paradius-decisions` JSON block in the assistant output by `tryParseDecisionsFromAssistantText` ([`src/dispatcher/extract-plan.ts`](../../../src/dispatcher/extract-plan.ts)); when present they're propagated to the breadcrumb and (if `subtask_id` was set on the MCP call, mapped internally to `subtaskId`) to `budget.active_plan.subtasks[i].decisions`.
 
 ### `paradius_recover_session`
 
@@ -223,11 +260,11 @@ Writes the `.session.done` marker atomically. Call **after** `review-gates` Gate
 ```mermaid
 sequenceDiagram
   participant Client
-  participant Main as Main (Gabriel)
+  participant Main as Main session
   participant Hook as beforeMCP hook
   participant MCP as paradius_dispatch
   participant Disp as dispatcher/session
-  participant Exec as cursor-agent (role)
+  participant Exec as agent (role)
   participant After as afterMCP hook
   participant FS as .cursor-session/
 
@@ -271,7 +308,7 @@ sequenceDiagram
   PU->>Git: ensureDevRepo (clone or pull --ff-only)
   PU->>Git: stash push (safe state)
   PU->>PU: dispatch executors for code writes (in $PARADIUS_DEV_REPO only)
-  PU->>Pnpm: pnpm test + pnpm build + pnpm doctor
+  PU->>Pnpm: pnpm test + pnpm build + pnpm paradius-doctor
   alt validation fails
     PU-->>Main: {ok:false, "stash remains; inspect git stash list"}
   else validation green
@@ -300,12 +337,20 @@ sequenceDiagram
   participant Done as paradius_session_complete
 
   Client->>Main: new chat after crash
-  Hook->>FS: detectIncompleteSessions (no .session.done + running/fail/trunc dispatches + idle>5min)
-  Hook-->>Main: additional_context "Sesiones incompletas: <ids>"
-  Main->>Client: offer to recover
+  Hook->>FS: detectIncompleteSessions (stale idle > 5min)
+  alt disrupted dispatches + stale
+    Hook-->>Main: additional_context "Incomplete sessions: …" (kind=disrupted)
+  else pending subtasks on active_plan + stale
+    Hook-->>Main: additional_context (kind=plan-incomplete)
+  else all dispatches ok, no marker, idle + stale
+    Hook-->>Main: additional_context (kind=unclosed)
+  else structured .session.done or not applicable
+    Hook-->>Main: (no incomplete banner)
+  end
+  Main->>Client: offer to recover when listed
   Client->>Main: "yes, recover <id>"
   Main->>Rec: paradius_recover_session({session_id:"<id>"})
-  Rec->>FS: read budget/<id>.json (incl. active_plan) + <id>/*.md (incl. subtaskId + decisions)
+  Rec->>FS: read budget/<id>.json (incl. active_plan) + <id>/breadcrumbs/*.md (subtask_id → subtaskId + decisions)
   Rec->>Rec: buildTree(dispatches) + resolve currentSubtaskId (next in_flight|pending)
   Rec-->>Main: {ok:true, summary_markdown, structured{active_plan, currentSubtaskId, …}}
   Main->>Client: present summary + propose continuation from currentSubtaskId
@@ -314,8 +359,8 @@ sequenceDiagram
   Done->>FS: atomic write .session.done
 ```
 
-- **Plan tracking** (session-recovery refactor waves 1–4 + gap-fix doc 15): `budget.json` carries `active_plan { path, planner_dispatch_id, subtasks: [{id, title, status, breadcrumb_path, decisions}] }`. Planner output includes `plan{path, subtasks}`; dispatcher populates budget. Executors receive `subtaskId` via `DispatchInput`; when they emit a `paradius-decisions` JSON block, `print-session.ts` auto-extracts it, writes it into the breadcrumb body, mirrors it into `budget.active_plan.subtasks[i].decisions`, and surfaces it on `DispatchOutput.decisions`.
-- **Clean vs dirty exit**: a session with a `.session.done` marker is *never* reported incomplete. A session without the marker is only reported if it also has `running`/`fail`/`trunc` dispatches (so an empty or cleanly-finished-but-unmarked session is left alone).
+- **Plan tracking** (session-recovery refactor waves 1–4 + gap-fix doc 15): `budget.json` carries `active_plan { path, planner_dispatch_id, subtasks: [{id, title, status, breadcrumb_path, decisions}] }`. Planner output includes `plan{path, subtasks}`; dispatcher populates budget. Executors receive `subtask_id` on the MCP call (mapped internally to `DispatchInput.subtaskId`); when they emit a `paradius-decisions` JSON block, `print-session.ts` auto-extracts it, writes it into the breadcrumb body, mirrors it into `budget.active_plan.subtasks[i].decisions`, and surfaces it on `DispatchOutput.decisions`.
+- **Closed vs incomplete**: a structured `.session.done` means the session is closed for recovery. Without it, `detectIncompleteSessions` may still report **`unclosed`** when every dispatch is `ok` but there is no marker and the tree has been idle long enough (clean exit never called). It reports **`plan-incomplete`** when `active_plan` has pending subtasks, and **`disrupted`** when any dispatch is `running`/`fail`/`trunc` (all require stale idle unless corrupt marker).
 - Alt: `paradius recover <id>` CLI ([`src/cli/recover-cmd.ts`](../../../src/cli/recover-cmd.ts)) produces the same markdown from terminal.
 
 ---
@@ -357,25 +402,60 @@ Plus the plugin auto-syncs shared docs on `sessionStart`:
 
 ## 13. Environment variables
 
-| Env var | Set by | Meaning | Default |
-|---|---|---|---|
-| `PARADIUS_SESSION_ID` | `sessionStart` hook | Stable id for this Cursor session | `sess-<ts36>` |
-| `PARADIUS_CWD` | manual / tests | Override workspace root | `process.cwd()` |
-| `PARADIUS_PLUGIN_VERSION` | `sessionStart` | Informational | `2.0.0-alpha.0` |
-| `PARADIUS_BUDGET_PATH` | `sessionStart` | Path to budget JSON | `.cursor-session/budget/<sid>.json` |
-| `PARADIUS_DOCS_PATH` | `sessionStart` | Where docs were synced | `.cursor/docs/paradius` |
-| `PARADIUS_SUBAGENT_SESSION` | `dispatcher/session` | `"1"` inside a spawned role | unset in Main |
-| `PARADIUS_SUBAGENT_ROLE` | dispatcher | Role name of current subagent | unset |
-| `PARADIUS_SUBAGENT_PARENT_SESSION` | dispatcher | Parent session id | unset |
-| `PARADIUS_SUBAGENT_DISPATCH_ID` | dispatcher | This dispatch's id | unset |
-| `PARADIUS_PARENT_DISPATCH_ID` | dispatcher | Parent dispatch id (for nested) | unset |
-| `PARADIUS_GATE_MODE` | config | `"state"` → honor `askq-state.json`; `"ask"` (default) → always prompt | `ask` |
-| `PARADIUS_DEV_REPO` | client shell | Path to dev repo clone | `~/.paradius/dev-repo` |
-| `PARADIUS_UPSTREAM_URL` | client shell | Git upstream | `git@github.com:Paradius/paradius-plugin.git` |
-| `PARADIUS_RECORD` | tests | Write JSON stream transcript to this path | unset |
-| `PARADIUS_REPLAY` | tests | Replay transcript from this path | unset |
-| `PARADIUS_TEST_NDJSON_MAX_BYTES` | tests | Override log rotate size | `10485760` |
-| `ACTIVE_PROFILE` | `sessionStart` | Detected profile (`simpl` / `core`) | detected |
+Environment variables consumed by Paradius are listed below, auto-generated from `process.env.PARADIUS_*` usages across compiled sources (plus related reads such as dashboard port parsing). Contracts:
+
+- `PARADIUS_SESSION_ID` is set by `sessionStart`; override only in tests.
+- `PARADIUS_SUBAGENT_*` are set by the dispatcher for child processes.
+- `PARADIUS_ACTIVE_PROFILE` is exported by `sessionStart` (canonical). `PARADIUS_PROFILE` remains supported for profile detection from env.
+
+Meaning/default columns are intentionally omitted here — see hook and dispatcher source when debugging.
+
+<!-- paradius:gen section="env-vars" -->
+| Env var | Readers |
+|---|---|
+| `PARADIUS_ACTIVE_PROFILE` | `dist/config/roles/index.mjs`, `dist/config/workspace/profiles.mjs`, `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/hooks/after-mcp-dispatch.mjs`, `dist/hooks/before-mcp-dispatch.mjs`, `dist/hooks/session-start.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs` |
+| `PARADIUS_ALLOW_ESCAPE_HATCHES` | `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-session-complete.mjs` |
+| `PARADIUS_CONFIRM_USER_CLOSE` | `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-session-complete.mjs` |
+| `PARADIUS_CURSOR_AGENT_BIN` | `dist/dispatcher/print-client.mjs`, `dist/dispatcher/resolve-binary.mjs`, `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs` |
+| `PARADIUS_CWD` | `dist/bin/attach.mjs`, `dist/bin/sync-docs.mjs`, `dist/cli/metrics-cmd.mjs`, `dist/hooks/after-mcp-dispatch.mjs`, `dist/hooks/before-compact-warn.mjs`, `dist/hooks/before-mcp-dispatch.mjs`, `dist/hooks/before-read-file-secrets.mjs`, `dist/hooks/before-shell-agent-deny.mjs`, `dist/hooks/before-shell-mutator-deny.mjs`, `dist/hooks/before-tool-task-deny.mjs`, `dist/hooks/session-start.mjs`, `dist/lib/attachment-store.mjs`, `dist/lib/session-reconstruction.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-recover.mjs`, `dist/paradius.mjs` |
+| `PARADIUS_DASHBOARD_PORT` | `dist/cli/analytics-cmd.mjs`, `dist/paradius.mjs` |
+| `PARADIUS_DEV_REPO` | `dist/hooks/before-shell-mutator-deny.mjs`, `dist/hooks/session-start.mjs`, `dist/lib/plugin-repo.mjs`, `dist/lib/shell-mutator-policy.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs`, `dist/roles/plugin-updater/index.mjs` |
+| `PARADIUS_GATE_MODE` | `dist/hooks/before-mcp-dispatch.mjs` |
+| `PARADIUS_INSTALL_DIR` | `dist/hooks/session-start.mjs` |
+| `PARADIUS_PARENT_DISPATCH_ID` | `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/hooks/before-mcp-dispatch.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs` |
+| `PARADIUS_PROFILE` | `dist/config/roles/index.mjs`, `dist/config/workspace/profiles.mjs`, `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/hooks/after-mcp-dispatch.mjs`, `dist/hooks/before-mcp-dispatch.mjs`, `dist/hooks/session-start.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs` |
+| `PARADIUS_RECORD` | `dist/dispatcher/print-client.mjs`, `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs` |
+| `PARADIUS_REPLAY` | `dist/dispatcher/print-client.mjs`, `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs` |
+| `PARADIUS_SESSION_DIR` | `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs` |
+| `PARADIUS_SESSION_ID` | `dist/bin/attach.mjs`, `dist/cli/metrics-cmd.mjs`, `dist/dispatcher/print-session.mjs`, `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/hooks/after-mcp-dispatch.mjs`, `dist/hooks/before-compact-warn.mjs`, `dist/hooks/before-mcp-dispatch.mjs`, `dist/hooks/before-read-file-secrets.mjs`, `dist/hooks/before-shell-agent-deny.mjs`, `dist/hooks/before-shell-mutator-deny.mjs`, `dist/hooks/before-tool-task-deny.mjs`, `dist/hooks/session-start.mjs`, `dist/lib/logger.mjs`, `dist/lib/session-state.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-bypass.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs`, `dist/mcp-server/tools/paradius-session-complete.mjs`, `dist/paradius.mjs` |
+| `PARADIUS_STOPWHEN_TEST` | `dist/cli/analytics-cmd.mjs`, `dist/paradius.mjs` |
+| `PARADIUS_STRICT_JSON` | `dist/dispatcher/print-client.mjs`, `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs` |
+| `PARADIUS_SUBAGENT_DISPATCH_ID` | `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs` |
+| `PARADIUS_SUBAGENT_PARENT_SESSION` | `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs` |
+| `PARADIUS_SUBAGENT_ROLE` | `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/hooks/before-shell-mutator-deny.mjs`, `dist/lib/shell-mutator-policy.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs` |
+| `PARADIUS_SUBAGENT_SESSION` | `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/hooks/before-shell-mutator-deny.mjs`, `dist/lib/shell-mutator-policy.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs` |
+| `PARADIUS_SUBTASK_ID` | `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs` |
+| `PARADIUS_TEST_NDJSON_MAX_BYTES` | `dist/dispatcher/print-session.mjs`, `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/hooks/after-mcp-dispatch.mjs`, `dist/hooks/before-compact-warn.mjs`, `dist/hooks/before-mcp-dispatch.mjs`, `dist/hooks/before-read-file-secrets.mjs`, `dist/hooks/before-shell-agent-deny.mjs`, `dist/hooks/before-shell-mutator-deny.mjs`, `dist/hooks/before-tool-task-deny.mjs`, `dist/hooks/session-start.mjs`, `dist/lib/logger.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-bypass.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs`, `dist/mcp-server/tools/paradius-session-complete.mjs` |
+| `PARADIUS_UPSTREAM_URL` | `dist/hooks/before-shell-mutator-deny.mjs`, `dist/lib/plugin-repo.mjs`, `dist/lib/shell-mutator-policy.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs`, `dist/roles/plugin-updater/index.mjs` |
+<!-- /paradius:gen -->
+
+### Package scripts (`package.json`)
+
+Scripts are hyphenated (`paradius-recover`, `gen:overview`, …). Colon aliases such as `paradius:recover` are not part of this package.
+
+<!-- paradius:gen section="scripts" -->
+| Script | Command |
+|---|---|
+| `doctor` | `node scripts/paradius-doctor.mjs` |
+| `paradius-analytics` | `node dist/paradius.mjs analytics` |
+| `paradius-attach` | `node dist/bin/attach.mjs` |
+| `paradius-cost-report` | `node dist/paradius.mjs cost-report` |
+| `paradius-doctor` | `node scripts/paradius-doctor.mjs` |
+| `paradius-install` | `node scripts/paradius-install.mjs` |
+| `paradius-recover` | `node dist/paradius.mjs recover` |
+| `paradius-sync-docs` | `node dist/bin/sync-docs.mjs` |
+| `sync` | `node scripts/paradius-install.mjs` |
+<!-- /paradius:gen -->
 
 ---
 
@@ -388,7 +468,7 @@ Enforced by hooks; fail-closed; an agent cannot argue past these.
 | Dispatch budget cap (default 10 / session, role limits) | `before-mcp-dispatch` | `deny` with `BUDGET_EXCEEDED` |
 | No Opus on any nested dispatch | `before-mcp-dispatch` + `dispatcher/spawn` | `deny` (`NO_OPUS_NESTED`) |
 | MCP result ≤2000 tokens / ≤3000 hard ceiling | `after-mcp-dispatch` | truncate with `[TRUNCATED_BY_PARADIUS]` or `deny` |
-| Native `Task` tool disabled | `pre-tool-task-deny` | `deny` (redirect to `paradius_dispatch`) |
+| Native `Task` tool disabled | `before-tool-task-deny` | `deny` (redirect to `paradius_dispatch`) |
 | Direct `cursor-agent` / `agent` shell calls blocked | `before-shell-agent-deny` | `deny` (diagnostic subcommands allowed) |
 | Subagents can't git-mutate | `before-shell-mutator-deny` | `deny` (except `plugin-updater` inside `$PARADIUS_DEV_REPO`) |
 | `pnpm paradius-install` never runs from chat | `before-shell-mutator-deny` | `deny` always |
@@ -429,7 +509,7 @@ Loaded as rule text into the LLM context; the model can ignore but shouldn't. No
 
 Local-served web UI on `127.0.0.1`. Workspace-scoped (reads only this workspace's `.cursor-session/`). Start with:
 
-- `pnpm paradius:analytics` (from the package), or
+- `pnpm paradius-analytics` (from the package), or
 - `node dist/paradius.mjs analytics [--port <n>] [--no-open] [--from <iso>] [--to <iso>]`
 
 Defaults: port auto-assigned by OS (pass `--port 0` explicitly for the same behavior); browser auto-opens unless `--no-open`; `--from` / `--to` accept ISO dates to constrain the time window server-wide.
@@ -452,6 +532,8 @@ JSON API (served by `src/dashboard/server.ts`; binds to loopback only; no auth):
 - `GET /api/roles/stats`
 - `GET /api/hooks/stats`
 - `GET /api/truncations`
+- `GET /api/ticket-costs`
+- `GET /api/production-readiness`
 
 Data comes from [`src/lib/metrics-queries.ts`](../../../src/lib/metrics-queries.ts) — functions `listSessions`, `sessionDetail`, `rolesStats`, `hookStats`, `truncations`, `overviewKpis`. Sources: NDJSON logs (incl. gzipped rotated files) + budget files. Frontend polls each endpoint every 5000ms while the tab is visible. Endpoint/doc parity is invariant-tested in [`tests/unit/dashboard-endpoint-parity.test.mjs`](../../../tests/unit/dashboard-endpoint-parity.test.mjs).
 

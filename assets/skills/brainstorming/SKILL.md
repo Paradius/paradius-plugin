@@ -1,6 +1,6 @@
 ---
 name: "brainstorming"
-description: "Use before any creative work — creating features, building components, adding functionality, modifying behavior. Gates understanding via AskQuestion before implementation."
+description: "Use before creative or modification work; gates understanding via AskQuestion."
 ---
 
 # Brainstorming
@@ -88,7 +88,7 @@ Create `TodoWrite` entries for each applicable step, in order:
 2. Offer visual companion if upcoming questions are genuinely visual. Its own message, no other content.
 3. Remaining clarifying questions via `AskQuestion`. One concern per call.
 4. Propose 2-3 approaches with tradeoffs. Lead with recommendation.
-4.5. **Outlier dispatch** (conditional). IF step 4 produced ≥2 distinct approaches, dispatch the `outlier` role via `paradius_dispatch` with the approaches as context. Outlier returns 2-3 alternative perspectives from different design-pattern categories plus one "outlier take" (non-classical angle). Append outlier's perspectives to the candidate set before presenting the design. Skip if step 4 produced only 1 approach (no divergence to break).
+4.5. **Outlier brainstorm** (conditional). IF step 4 produced ≥2 distinct approaches, load and follow the `outlier-brainstorm` skill in main chat (uses the design-patterns pack in-context; do **not** dispatch the removed `outlier` role). Append 2-3 alternative perspectives plus one "outlier take" before presenting the design. Skip if step 4 produced only 1 approach.
 5. Present design in sections scaled to complexity. `AskQuestion` approve/revise after each section.
 6. Write design doc via subagent to `docs/specs/YYYY-MM-DD-<topic>-design.md`. Commit via subagent.
 7. Spec self-review via subagent: placeholders, contradictions, ambiguity, scope. Fix inline.
@@ -107,7 +107,7 @@ Create `TodoWrite` entries for each applicable step, in order:
 - YAGNI. Remove unneeded features. Plan MUST list "Not in scope".
 - Propose 2-3 approaches when tradeoffs exist.
 - Scale design section size to complexity.
-- Outlier fires in step 4.5 when divergence exists (≥2 approaches). Skip when there is only one approach.
+- `outlier-brainstorm` applies in step 4.5 when divergence exists (≥2 approaches). Skip when there is only one approach.
 
 ## Visual companion
 
@@ -134,7 +134,21 @@ STOP if you think:
 | "User said 'just do it', skip both gates" | Gate 1 compresses to one confirmation. Gate 2 still fires. |
 | "Limited scope, no YAGNI section needed" | The plan MUST include "Not in scope". |
 
+## Fast-exit criteria (testable)
+
+Score the request against these five criteria (1 point each):
+
+1. **Explicit output artifact**: the request names a file, PR, class, or literal code fragment.
+2. **Measurable success criterion**: the request says "tests pass", "renders correctly", "returns X", or similar.
+3. **No open design decision**: the request does not imply a trade-off (e.g. library choice, data model shape).
+4. **One-file-or-one-module scope**: the change fits in one file or one tight module.
+5. **No cross-cutting concern**: the change does not cross auth, migrations, release process, or schema boundaries.
+
+If the score is **≥ 4/5**: Gate 1 may use **at most one** `AskQuestion` (confirm or clarify one gap), then emit `exit: fast-exit` and set `context.brainstorm_score = "fast"`. If **2–3/5**, ask only for the missing criterion(s). If **≤ 1/5**, run the full Gate 1 dialogue.
+
+This does **not** skip `orchestrator`. Fast-exit only informs routing; Gate 2 (plan approval before executor dispatch) still applies unless policy in `orchestrator` explicitly compresses it for the matched route.
+
 ## Integration
 
 - Routes to: `orchestrator` for the Gate 2 plan and dispatch.
-- Uses: `explore` role via `paradius_dispatch` for file exploration; `outlier` role (step 4.5) for divergent perspectives when ≥2 approaches are on the table.
+- Uses: `explore` role via `paradius_dispatch` for file exploration; `outlier-brainstorm` skill (step 4.5) for divergent perspectives when ≥2 approaches are on the table.

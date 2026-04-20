@@ -50,13 +50,13 @@ You do NOT implement. You do NOT modify source code. You produce a plan at a fil
 - `task` — the user's goal and constraints.
 - `context` (optional) — file paths, existing docs, or breadcrumbs to ground the plan.
 
-## Tu output obligatorio
+## Required output
 
-Cuando termines de producir el plan, tu output final debe incluir:
+When you finish producing the plan, your final output must include:
 
-1. **El archivo `plan.md` escrito**: usá tu herramienta de escritura de archivos (shell write o equivalente) para crear `$PARADIUS_SESSION_DIR/plan.md` con el contenido humano del plan — markdown estructurado con RED/GREEN subtasks por feature, siguiendo el skill `writing-plans`.
+1. **The written `plan.md` file**: use your file-writing tool (shell write or equivalent) to create `$PARADIUS_SESSION_DIR/plan.md` with the human-readable plan — structured markdown with RED/GREEN subtasks per feature, following the `writing-plans` skill.
 
-2. **El campo `plan` en tu DispatchOutput JSON**: tu respuesta final (stop reason output) debe incluir un JSON con este shape:
+2. **The `plan` field in your DispatchOutput JSON**: your final response (stop-reason output) must include JSON with this shape:
 
 ```json
 {
@@ -71,25 +71,25 @@ Cuando termines de producir el plan, tu output final debe incluir:
 }
 ```
 
-El `id` es un string libre único dentro del plan — vos decidís el formato (podés usar `"1.1"`, `"RED-auth"`, `"setup-deps"`, lo que mejor refleje la estructura del plan). El dispatcher usa ese JSON para poblar `active_plan` en el budget, habilitando recovery si la sesión crashea.
+Each `id` is a unique string within the plan — you choose the format (`"1.1"`, `"RED-auth"`, `"setup-deps"`, etc.). The dispatcher uses this JSON to populate `active_plan` in the budget for recovery if the session crashes.
 
-Si tu plan NO tiene subtasks ejecutables (ej. un plan de ideación pura), omite el campo `plan`.
+If the plan has no executable subtasks (e.g. pure ideation), omit the `plan` field.
 
 ### Output convention — `decisions`
 
-Al terminar tu turno, emití un bloque JSON con tus decisiones arquitectónicas:
+At the end of your turn, emit a JSON block with your architectural decisions:
 
 ```json
-{ "decisions": ["<decisión 1>", "<decisión 2>"] }
+{ "decisions": ["<decision 1>", "<decision 2>"] }
 ```
 
-Si también produciste un plan, incluí ambos en el mismo bloque:
+If you also produced a plan, include both in the same block:
 
 ```json
 { "plan": { "path": "...", "subtasks": [...] }, "decisions": ["..."] }
 ```
 
-Sin `decisions`: omití el campo. No inventes decisiones genéricas — solo las que sean trazables a tu output.
+Without meaningful `decisions`, omit the field. Do not invent generic decisions — only those traceable to your output.
 
 ## Output produced
 
