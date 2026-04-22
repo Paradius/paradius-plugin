@@ -1,6 +1,8 @@
 import { spawn } from "node:child_process";
+import { isAbsolute, resolve as resolvePath } from "node:path";
 
 import { type DashboardServer, createDashboardServer } from "../dashboard/server.js";
+import { resolveWorkspaceCwd } from "../lib/workspace-resolve.js";
 
 export interface AnalyticsMainHooks {
   /** When resolved, closes the server and ends `analyticsMain` (for tests). */
@@ -9,7 +11,7 @@ export interface AnalyticsMainHooks {
 
 function printUsage(): void {
   process.stdout.write(
-    "usage: paradius analytics [--port <n>] [--no-open] [--from <iso>] [--to <iso>]\n",
+    "usage: paradius analytics [--port <n>] [--no-open] [--workspace <path>] [--from <iso>] [--to <iso>]\n",
   );
 }
 
@@ -52,6 +54,7 @@ export async function analyticsMain(
   let noOpen = false;
   let fromArg: string | undefined;
   let toArg: string | undefined;
+  let workspaceArg: string | undefined;
   while (i < argv.length) {
     const a = argv[i];
     if (a === "--help" || a === "-h") {
@@ -70,6 +73,16 @@ export async function analyticsMain(
         return 1;
       }
       portFlag = v;
+      i += 2;
+      continue;
+    }
+    if (a === "--workspace") {
+      const v = argv[i + 1];
+      if (v == null || v.startsWith("--")) {
+        process.stderr.write("paradius analytics: --workspace requires a value\n");
+        return 1;
+      }
+      workspaceArg = v;
       i += 2;
       continue;
     }
@@ -107,9 +120,25 @@ export async function analyticsMain(
     return 1;
   }
 
+  // Resolve workspace before starting the server so the dashboard reads the right
+  // .cursor-session/logs/. Order: explicit --workspace > resolveWorkspaceCwd
+  // (PARADIUS_CWD/Cursor envs/walk-up to .cursor marker) > process.cwd().
+  let workspaceCwd: string;
+  let resolvedSource: string;
+  if (workspaceArg && workspaceArg.length > 0) {
+    workspaceCwd = isAbsolute(workspaceArg)
+      ? workspaceArg
+      : resolvePath(process.cwd(), workspaceArg);
+    resolvedSource = "--workspace";
+  } else {
+    const r = await resolveWorkspaceCwd({ env, processCwd: process.cwd() });
+    workspaceCwd = r.cwd;
+    resolvedSource = r.source;
+  }
+
   let server: DashboardServer;
   try {
-    server = await createDashboardServer({ cwd: process.cwd(), port: parsed });
+    server = await createDashboardServer({ cwd: workspaceCwd, port: parsed });
   } catch (err) {
     process.stderr.write(
       `paradius analytics: ${err instanceof Error ? err.message : String(err)}\n`,
@@ -127,6 +156,7 @@ export async function analyticsMain(
   const fragment = `#/${inner}`;
 
   process.stdout.write(`Dashboard running at ${server.url}${fragment}\n`);
+  process.stdout.write(`Workspace: ${workspaceCwd} (source: ${resolvedSource})\n`);
   process.stdout.write(`Token: ${server.token}\n`);
   process.stdout.write("Authorization: Bearer <token> required for /api/*\n");
   process.stdout.write("Ctrl+C to stop\n");

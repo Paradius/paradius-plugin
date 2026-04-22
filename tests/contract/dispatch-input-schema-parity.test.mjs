@@ -26,7 +26,7 @@ test("JSON inputSchema includes subtask_id", () => {
 
 test("optional Zod fields are optional in JSON schema (not in required)", () => {
   const req = new Set(PARADIUS_DISPATCH_TOOL.inputSchema.required);
-  for (const key of ["context", "profile", "timeout_ms", "subtask_id", "decisions", "updater"]) {
+  for (const key of ["context", "profile", "timeout_ms", "subtask_id", "decisions"]) {
     assert.equal(req.has(key), false, `${key} must not be in JSON required[]`);
     const z = DispatchInputObjectSchema.shape[key];
     assert.ok(z?.isOptional(), `${key} must be optional in Zod`);

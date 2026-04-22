@@ -8,8 +8,46 @@ import { ROLES } from "./roles/index.js";
 /** Budget file may see many concurrent readers/writers; allow more retries than default file-lock. */
 export const BUDGET_FILE_LOCK_OPTIONS: FileLockOptions = { maxAttempts: 200, retryMs: 20 };
 
-export const DEFAULT_MAX_DISPATCHES = 10;
+/**
+ * Global per-session dispatch cap. Intentionally generous because the model-
+ * aware per-role caps below are the real throttle. Composer roles are cheap
+ * and should not be gated here; Sonnet roles are the ones we actually want to
+ * keep in check, and they carry their own lower cap.
+ */
+export const DEFAULT_MAX_DISPATCHES = 80;
 export const DEFAULT_MAX_TOKENS_WARNING = 500_000;
+
+/**
+ * Default per-role dispatch cap when the role config doesn't declare one.
+ * Keyed by the role's conceptual model alias. Composer is the cheap tier
+ * (pica-código) so we let it run wide; Sonnet is the thinking tier so we
+ * keep it modest to avoid runaway cost. Explicit `max_dispatches_per_session`
+ * on a role always wins.
+ */
+export const MODEL_DEFAULT_ROLE_CAP: Record<string, number> = {
+  COMPOSER: 50,
+  SONNET: 15,
+  SONNET_LIGHT: 15,
+  FALLBACK: 50,
+};
+
+/**
+ * Compute the effective per-role cap for a role config. Returns `undefined`
+ * when no cap applies (unknown model + no explicit cap) — callers treat that
+ * as "unbounded at the role level, session cap still applies."
+ */
+export function effectiveRoleCap(
+  roleConfig: { max_dispatches_per_session?: number; model?: string } | undefined,
+): number | undefined {
+  if (!roleConfig) return undefined;
+  if (typeof roleConfig.max_dispatches_per_session === "number") {
+    return roleConfig.max_dispatches_per_session;
+  }
+  if (roleConfig.model && roleConfig.model in MODEL_DEFAULT_ROLE_CAP) {
+    return MODEL_DEFAULT_ROLE_CAP[roleConfig.model];
+  }
+  return undefined;
+}
 
 /**
  * TTL for an outstanding reservation (see {@link Budget.reserve}).
@@ -225,7 +263,7 @@ export class Budget {
       return { ok: false, reason: "SESSION_CAP" };
     }
     const roleConfig = ROLES[role];
-    const roleCap = roleConfig?.max_dispatches_per_session;
+    const roleCap = effectiveRoleCap(roleConfig);
     if (roleCap) {
       const pendingForRole = livePending.filter((p) => p.role === role).length;
       if ((state.per_role_counts[role] ?? 0) + pendingForRole >= roleCap) {
@@ -266,7 +304,7 @@ export class Budget {
         const state = this.state;
         const livePending = sweepPending(state.pending, now);
         const roleConfig = ROLES[role];
-        const roleCap = roleConfig?.max_dispatches_per_session;
+        const roleCap = effectiveRoleCap(roleConfig);
         const totalUsed = state.dispatches_count + livePending.length;
         if (totalUsed >= state.caps.max_dispatches_session) {
           if (livePending.length !== state.pending.length) {

@@ -75,3 +75,56 @@ export async function rewriteMcpAbsolutePaths(destDir) {
   }
   return { rewritten, path: mcpPath, present: true };
 }
+
+/**
+ * Write `env.PARADIUS_DEV_REPO = sourceDir` into every `mcpServers[*].env` entry of
+ * `<destDir>/mcp.json`. Without this, the MCP server spawned by Cursor has no way of
+ * locating the dev-repo checkout and `plugin-updater` falls through to an SSH clone of
+ * the upstream (which fails on machines without SSH credentials / known_hosts for the
+ * paradius org). Setting it here makes the installed plugin self-sufficient: every
+ * `pnpm paradius-install` pins the installed manifest to the exact checkout it was run
+ * from.
+ *
+ * Idempotent: writes only if the value would change.
+ *
+ * @param {string} destDir
+ * @param {string} sourceDir Absolute path to the dev-repo checkout being installed from.
+ * @returns {Promise<{ updated: number, path: string, present: boolean }>}
+ */
+export async function writeMcpDevRepoEnv(destDir, sourceDir) {
+  if (!isAbsolute(sourceDir)) {
+    throw new Error(`writeMcpDevRepoEnv: sourceDir must be absolute, got ${sourceDir}`);
+  }
+  const mcpPath = join(destDir, "mcp.json");
+  let raw;
+  try {
+    raw = await readFile(mcpPath, "utf8");
+  } catch {
+    return { updated: 0, path: mcpPath, present: false };
+  }
+  const manifest = JSON.parse(raw);
+  const servers = manifest?.mcpServers;
+  if (!servers || typeof servers !== "object") {
+    return { updated: 0, path: mcpPath, present: true };
+  }
+  let updated = 0;
+  for (const name of Object.keys(servers)) {
+    const server = /** @type {Record<string, unknown>} */ (servers[name]);
+    if (!server || typeof server !== "object") continue;
+    const existing = server.env;
+    const envObj =
+      existing && typeof existing === "object" && !Array.isArray(existing)
+        ? /** @type {Record<string, unknown>} */ (existing)
+        : {};
+    if (envObj.PARADIUS_DEV_REPO !== sourceDir) {
+      envObj.PARADIUS_DEV_REPO = sourceDir;
+      server.env = envObj;
+      updated += 1;
+    }
+  }
+  if (updated > 0) {
+    const body = `${JSON.stringify(manifest, null, 2)}\n`;
+    await writeFile(mcpPath, body, "utf8");
+  }
+  return { updated, path: mcpPath, present: true };
+}

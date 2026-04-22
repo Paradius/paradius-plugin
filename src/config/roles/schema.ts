@@ -31,25 +31,15 @@ export const RoleConfigSchema = z.object({
   /**
    * Optional pointer to a Markdown file under `agents/` whose body is
    * injected into the role's system prompt.
-   *
-   * Intentionally unique to `plugin-updater`. Every other role's body is derived
-   * from `agents/<role>.md` by convention. The plugin-updater lifecycle is
-   * typed code (`src/roles/plugin-updater/index.ts`), not a prompt; `body_path`
-   * documents that lifecycle for readers beside the implementation.
    */
   body_path: z.string().optional(),
   /** Glob or path hint for knowledge docs (documentation; loaders may ignore). */
   knowledge_docs: z.string().optional(),
-  /** Declared for hook policy (e.g. handoff 04). */
-  git_scope: z.enum(["none", "full"]).optional(),
-  /** When true, git mutators are scoped to $PARADIUS_DEV_REPO only. */
-  dev_repo_only: z.boolean().optional(),
   /**
-   * Optional release pipeline scope for shell mutator policy.
-   * `dev` parallels legacy `dev_repo_only` (plugin dev repo only).
-   * `customer` allows tag/commit/push in a customer workspace outside the dev repo.
+   * Profile gate: when true, the role is only usable inside `$PARADIUS_DEV_REPO`.
+   * Does NOT grant elevated git perms — subagents never commit/push regardless.
    */
-  release_scope: z.enum(["dev", "customer"]).optional(),
+  dev_repo_only: z.boolean().optional(),
 });
 
 export type RoleConfig = z.infer<typeof RoleConfigSchema>;

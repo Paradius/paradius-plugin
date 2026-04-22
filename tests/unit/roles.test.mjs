@@ -17,7 +17,7 @@ const INDEX_PATH = resolve(CATALOG_DIR, "_index.md");
 
 describe("roles table", () => {
   it("contains the expected role count after plan K collapse", () => {
-    assert.equal(ROLE_NAMES.length, 19, `expected 19 roles, got ${ROLE_NAMES.length}`);
+    assert.equal(ROLE_NAMES.length, 18, `expected 18 roles, got ${ROLE_NAMES.length}`);
     assert.ok(
       !ROLE_NAMES.includes("generalPurpose"),
       "generalPurpose was removed to force explicit role selection in v2",
@@ -32,6 +32,7 @@ describe("roles table", () => {
       "implementer",
       "flutter-app-builder",
       "plugin-architect",
+      "plugin-implementer",
     ];
     for (const role of mustHave) {
       assert.ok(ROLE_NAMES.includes(role), `missing required role: ${role}`);
@@ -98,13 +99,9 @@ describe("roles table", () => {
 });
 
 describe("kotlin-spring executor roles", () => {
-  const EXPECTED = [
-    "kotlin-spring-app-builder",
-    "kotlin-spring-test-writer",
-    "kotlin-spring-release-manager",
-  ];
+  const EXPECTED = ["kotlin-spring-app-builder", "kotlin-spring-test-writer"];
 
-  it("all 3 dedicated kotlin-spring executor roles exist", () => {
+  it("all dedicated kotlin-spring executor roles exist", () => {
     for (const r of EXPECTED) {
       assert.ok(ROLES_TABLE[r], `missing role ${r}`);
     }
@@ -116,9 +113,9 @@ describe("kotlin-spring executor roles", () => {
     }
   });
 
-  it("app-builder is SONNET + sandbox disabled + modify intent + knowledge-docs pool", () => {
+  it("app-builder is COMPOSER + sandbox disabled + modify intent + knowledge-docs pool", () => {
     const cfg = ROLES_TABLE["kotlin-spring-app-builder"];
-    assert.equal(cfg.model, "SONNET");
+    assert.equal(cfg.model, "COMPOSER");
     assert.equal(cfg.sandbox, "disabled");
     assert.equal(cfg.default_intent, "modify");
     assert.equal(cfg.max_dispatches_per_session, undefined);
@@ -130,23 +127,14 @@ describe("kotlin-spring executor roles", () => {
 
   it("merged code-reviewer for kotlin-spring workspace is covered by resolver (see roles-resolver tests)", () => {
     assert.ok(ROLES_TABLE["code-reviewer"]);
-    assert.equal(ROLES_TABLE["code-reviewer"].model, "COMPOSER");
+    assert.equal(ROLES_TABLE["code-reviewer"].model, "SONNET");
   });
 
   it("test-writer allows spring? optional for pure kotlin libs", () => {
     const cfg = ROLES_TABLE["kotlin-spring-test-writer"];
-    assert.equal(cfg.model, "SONNET");
+    assert.equal(cfg.model, "COMPOSER");
     assert.deepEqual(cfg.rules, ["core", "kotlin", "spring?", "simpl-spring?"]);
     assert.deepEqual(cfg.mcps, ["context7?"]);
-    assert.equal(cfg.default_intent, "modify");
-  });
-
-  it("release-manager uses same rule set as builder but no max_dispatches cap", () => {
-    const cfg = ROLES_TABLE["kotlin-spring-release-manager"];
-    assert.equal(cfg.model, "SONNET");
-    assert.deepEqual(cfg.rules, ["core", "kotlin", "spring", "simpl-spring?"]);
-    assert.deepEqual(cfg.mcps, ["context7?"]);
-    assert.equal(cfg.sandbox, "disabled");
     assert.equal(cfg.default_intent, "modify");
   });
 

@@ -1,5 +1,3 @@
-import { ROLES_TABLE } from "../config/roles/data.js";
-import { canonicalDispatchRole } from "../config/roles/resolver.js";
 import { isBypassed } from "../lib/bypass-state.js";
 import { classify } from "../lib/command-classifier.js";
 import { resolveHookCwd } from "../lib/hook-cwd.js";
@@ -38,20 +36,6 @@ async function main(): Promise<void> {
       decision: perm,
       shellCwd: cwd,
     });
-    const roleName = process.env.PARADIUS_SUBAGENT_ROLE ?? "";
-    const roleCfg = ROLES_TABLE[canonicalDispatchRole(roleName)];
-    if (
-      perm === "allow" &&
-      roleCfg?.release_scope === "customer" &&
-      (cmdClass === "mutator-local" || cmdClass === "mutator-remote")
-    ) {
-      await appendLog("shell-policy-customer-release", workspaceCwd, {
-        role: roleName,
-        cmdClass,
-        command: command.slice(0, 500),
-        shellCwd: cwd,
-      });
-    }
     emit(decision);
   } catch (err) {
     emitError(HOOK, err, true);

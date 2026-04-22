@@ -24,10 +24,21 @@ describe("Budget", () => {
     assert.deepEqual(check, { ok: true });
   });
 
-  it("denies with SESSION_CAP after 10 dispatches on default caps", async () => {
+  it("denies with ROLE_CAP when composer default (50) is hit before session cap (80)", async () => {
     const budget = new Budget(stateFile, { sessionId: "test-session" });
-    for (let i = 0; i < 10; i += 1) {
+    for (let i = 0; i < 50; i += 1) {
       await budget.increment("explore", { input: 1, output: 1, cacheRead: 0 });
+    }
+    const check = await budget.check("explore");
+    assert.equal(check.ok, false);
+    assert.equal(check.reason, "ROLE_CAP");
+  });
+
+  it("denies with SESSION_CAP after 80 dispatches spread across roles on default caps", async () => {
+    const budget = new Budget(stateFile, { sessionId: "test-session" });
+    const roles = ["explore", "verifier", "analogy-builder", "implementer"];
+    for (let i = 0; i < 80; i += 1) {
+      await budget.increment(roles[i % roles.length], { input: 1, output: 1, cacheRead: 0 });
     }
     const check = await budget.check("explore");
     assert.equal(check.ok, false);
@@ -56,7 +67,7 @@ describe("Budget", () => {
     await budget.increment("verifier", { input: 2000, output: 1000, cacheRead: 200 });
     const summary = await budget.summary();
     assert.equal(summary.used, 2);
-    assert.equal(summary.cap, 10);
+    assert.equal(summary.cap, 80);
     assert.equal(summary.tokens, 1000 + 500 + 100 + 2000 + 1000 + 200);
     assert.equal(summary.warning, false);
   });

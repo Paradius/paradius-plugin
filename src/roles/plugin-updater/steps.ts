@@ -1,14 +1,10 @@
 import { spawn } from "node:child_process";
-import type { DevRepoConfig } from "../../lib/plugin-repo.js";
-import type { GitSpawnFn } from "../../lib/plugin-repo.js";
 
 export interface StepResult {
   ok: boolean;
   output: string;
   error?: string;
 }
-
-const STASH_MARKER = "paradius-updater:";
 
 export type PnpmScript = "test" | "build" | "paradius-doctor";
 
@@ -30,26 +26,11 @@ export async function runPnpmScript(repoPath: string, script: PnpmScript): Promi
   return { ok: false, output: out, error: `pnpm ${script} exited with code ${code}` };
 }
 
-/** Idempotent stash: skips if a stash entry already references this session/dispatch. */
-export async function stepStashPush(
-  cfg: DevRepoConfig,
-  sessionId: string,
-  dispatchId: string,
-  runGit: GitSpawnFn,
-  stashList: (repoPath: string) => Promise<string>,
-): Promise<StepResult> {
-  const label = `${STASH_MARKER}${sessionId}:${dispatchId}`;
-  const listed = await stashList(cfg.path);
-  if (listed.includes(label)) {
-    return {
-      ok: true,
-      output: `stash marker already present (${label}); skipped duplicate push`,
-    };
-  }
-  await runGit(["-C", cfg.path, "stash", "push", "-u", "-m", label]);
-  return { ok: true, output: `stash created: ${label}` };
-}
-
+/**
+ * Run pnpm test, build, paradius-doctor in order. Stops at the first failure.
+ * Operates on the repo's current worktree — no stashing, no rewinding, no
+ * commits. The caller's uncommitted edits are exactly what gets validated.
+ */
 export async function stepValidate(
   repoPath: string,
   pnpm: (script: PnpmScript) => Promise<StepResult>,
@@ -66,44 +47,4 @@ export async function stepValidate(
     }
   }
   return { ok: true, output: "pnpm test, build, paradius-doctor all passed" };
-}
-
-export async function stepFinalizeSuccess(
-  cfg: DevRepoConfig,
-  runGit: GitSpawnFn,
-  commitMessage: string,
-): Promise<StepResult> {
-  await runGit(["-C", cfg.path, "stash", "pop"]);
-  await runGit(["-C", cfg.path, "add", "-A"]);
-  await runGit(["-C", cfg.path, "commit", "-m", commitMessage]);
-  await runGit(["-C", cfg.path, "push", "origin", "main"]);
-  return { ok: true, output: "stash popped, committed, pushed to origin/main" };
-}
-
-/** Best-effort: drop stash entries created for this session/dispatch (marker in message). */
-export async function stepStashDropOwn(
-  cfg: DevRepoConfig,
-  sessionId: string,
-  dispatchId: string,
-  runGit: GitSpawnFn,
-  stashList: (repoPath: string) => Promise<string>,
-): Promise<StepResult> {
-  const marker = `${STASH_MARKER}${sessionId}:${dispatchId}`;
-  const out = await stashList(cfg.path);
-  const lines = out.split("\n");
-  const targets: string[] = [];
-  for (const line of lines) {
-    const match = line.match(/^(stash@\{\d+\}): .*paradius-updater:([^:]+):([^ ]+)/);
-    if (match && match[2] === sessionId && match[3] === dispatchId) {
-      targets.push(match[1]);
-    }
-  }
-  for (const ref of targets.reverse()) {
-    try {
-      await runGit(["-C", cfg.path, "stash", "drop", ref]);
-    } catch {
-      /* best-effort */
-    }
-  }
-  return { ok: true, output: `dropped ${targets.length} stash ref(s)` };
 }

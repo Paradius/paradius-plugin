@@ -4,7 +4,7 @@ import { extractRoles } from "../../../scripts/lib/gen-overview/extract-roles.mj
 
 test("extractRoles reads canonical table from dist/config/roles", async () => {
   const data = await extractRoles();
-  assert.ok(data.totalCount >= 19, "expected at least 19 roles");
+  assert.ok(data.totalCount >= 18, "expected at least 18 roles");
   assert.equal(
     data.coordinatorCount + data.executorCount,
     data.totalCount,
@@ -24,10 +24,10 @@ test("extractRoles exposes per-role entry", async () => {
 test("extractRoles groups by profile-relevant rule prefix", async () => {
   const data = await extractRoles();
   const byGroup = data.groups;
-  assert.ok(byGroup.flutter.length >= 3, "flutter roles present");
+  assert.ok(byGroup.flutter.length >= 2, "flutter roles present");
   assert.ok(
-    byGroup["kotlin-spring"].length >= 3,
-    "kotlin-spring executor trio + shared code-reviewer",
+    byGroup["kotlin-spring"].length >= 2,
+    "kotlin-spring app-builder + test-writer (release-manager retired)",
   );
   assert.ok(byGroup.core.length >= 5, "core roles (no domain prefix)");
 });

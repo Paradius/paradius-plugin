@@ -45,9 +45,9 @@ flowchart TD
 | Tier | Count |
 |---|---|
 | Coordinator | 2 |
-| Executor | 17 |
+| Executor | 16 |
 
-**Total: 19 roles** (auto-generated from `src/config/roles/data.ts`).
+**Total: 18 roles** (auto-generated from `src/config/roles/data.ts`).
 <!-- /paradius:gen -->
 
 | Tier | Who | Model alias | Model id | Allowed | Forbidden | Result cap |
@@ -114,31 +114,30 @@ Source of truth: [`src/config/roles/data.ts`](../../../src/config/roles/data.ts)
 |---|---|---|---|
 | `adversarial-attacker` | executor | SONNET | — |
 | `analogy-builder` | executor | COMPOSER | — |
-| `code-reviewer` | executor | COMPOSER | — |
-| `docs-researcher` | executor | COMPOSER | `context7` |
+| `code-reviewer` | executor | SONNET | — |
+| `docs-researcher` | executor | SONNET | `context7` |
 | `enforcer` | executor | SONNET | — |
 | `explore` | executor | COMPOSER | — |
-| `implementer` | executor | SONNET | `dart?`, `figma?` |
+| `implementer` | executor | COMPOSER | `dart?`, `figma?` |
 | `perspective-architect` | executor | SONNET | — |
 | `planner` | coordinator | SONNET | `paradius` |
-| `structured-explainer` | executor | COMPOSER | — |
+| `plugin-implementer` | executor | COMPOSER | `paradius`, `context7` |
+| `structured-explainer` | executor | SONNET | — |
 | `verifier` | executor | COMPOSER | — |
 
 ### flutter
 
 | Role | Tier | Model | MCPs |
 |---|---|---|---|
-| `flutter-app-builder` | executor | SONNET | `dart`, `figma?` |
-| `flutter-mobile-release-manager` | executor | SONNET | `dart` |
-| `flutter-test-writer` | executor | SONNET | `dart` |
+| `flutter-app-builder` | executor | COMPOSER | `dart`, `figma?` |
+| `flutter-test-writer` | executor | COMPOSER | `dart` |
 
 ### kotlin-spring
 
 | Role | Tier | Model | MCPs |
 |---|---|---|---|
-| `kotlin-spring-app-builder` | executor | SONNET | `context7` |
-| `kotlin-spring-release-manager` | executor | SONNET | `context7?` |
-| `kotlin-spring-test-writer` | executor | SONNET | `context7?` |
+| `kotlin-spring-app-builder` | executor | COMPOSER | `context7` |
+| `kotlin-spring-test-writer` | executor | COMPOSER | `context7?` |
 
 ### plugin-internal
 
@@ -300,29 +299,29 @@ sequenceDiagram
   participant Main as Main
   participant MCP as paradius_dispatch
   participant PU as plugin-updater (coord)
-  participant Git as git (dev repo)
+  participant Git as git (dev repo, read-only)
   participant Pnpm as pnpm (dev repo)
   participant Client
 
-  Main->>MCP: paradius_dispatch({role:"plugin-updater", task:"add X"})
-  MCP->>PU: spawn coord (SONNET)
-  PU->>Git: ensureDevRepo (clone or pull --ff-only)
-  PU->>Git: stash push (safe state)
-  PU->>PU: dispatch executors for code writes (in $PARADIUS_DEV_REPO only)
+  Main->>MCP: paradius_dispatch({role:"plugin-updater"})
+  MCP->>PU: run lifecycle in-process (no LLM)
+  PU->>PU: resolveDevRepo from $PARADIUS_DEV_REPO
+  opt caller-supplied work
+    PU->>PU: run work() callback (file writes)
+  end
   PU->>Pnpm: pnpm test + pnpm build + pnpm paradius-doctor
+  PU->>Git: git status --porcelain (read-only)
   alt validation fails
-    PU-->>Main: {ok:false, "stash remains; inspect git stash list"}
+    PU-->>Main: {ok:false, "Failed at step validate. <pnpm output>"}
   else validation green
-    PU->>Git: commit (message with session/dispatch id)
-    PU->>Git: push origin main
-    PU-->>Main: {ok:true, "SHA <sha> pushed. Client action: run 'cd $PARADIUS_DEV_REPO && pnpm paradius-install' in terminal"}
-    Main->>Client: relay instruction (never executes install from chat — hook denies)
-    Client->>Client: runs `pnpm paradius-install` manually
+    PU-->>Main: {ok:true, "Validation passed. Worktree has N pending changes: …"}
+    Main->>Client: relay diff + suggest commit/push (deliberate human action)
+    Client->>Client: git commit / git push / pnpm paradius-install (all manual, in a real terminal)
   end
 ```
 
-- Only the `plugin-updater` role (subagent) is allowed to mutate inside `$PARADIUS_DEV_REPO`. All other subagent git mutators are denied.
-- `paradius-install` (promotion dev → installed) is **always denied from chat**. Client must run it in a real terminal.
+- The lifecycle is **validator-only**: never stashes, commits, or pushes. The agent helps you iterate; you decide when to publish.
+- Subagent git mutators are denied for every role. Promotion (`pnpm paradius-install`) is also denied from chat — must run in a real terminal.
 
 ---
 
@@ -420,10 +419,10 @@ Meaning/default columns are intentionally omitted here — see hook and dispatch
 | `PARADIUS_BYPASS_ROOT` | `dist/hooks/before-mcp-dispatch.mjs`, `dist/hooks/before-shell-agent-deny.mjs`, `dist/hooks/before-shell-mutator-deny.mjs`, `dist/hooks/before-tool-task-deny.mjs`, `dist/lib/bypass-state.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-bypass.mjs` |
 | `PARADIUS_CONFIRM_USER_CLOSE` | `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-session-complete.mjs` |
 | `PARADIUS_CURSOR_AGENT_BIN` | `dist/bin/whoami.mjs`, `dist/dispatcher/print-client.mjs`, `dist/dispatcher/resolve-binary.mjs`, `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs` |
-| `PARADIUS_CWD` | `dist/bin/attach.mjs`, `dist/bin/sync-docs.mjs`, `dist/cli/metrics-cmd.mjs`, `dist/hooks/after-mcp-dispatch.mjs`, `dist/hooks/before-compact-warn.mjs`, `dist/hooks/before-mcp-dispatch.mjs`, `dist/hooks/before-read-file-secrets.mjs`, `dist/hooks/before-shell-agent-deny.mjs`, `dist/hooks/before-shell-mutator-deny.mjs`, `dist/hooks/before-tool-task-deny.mjs`, `dist/hooks/session-start.mjs`, `dist/lib/attachment-store.mjs`, `dist/lib/hook-cwd.mjs`, `dist/lib/plugin-repo.mjs`, `dist/lib/session-reconstruction.mjs`, `dist/lib/shell-mutator-policy.mjs`, `dist/lib/workspace-resolve.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs`, `dist/mcp-server/tools/paradius-recover.mjs`, `dist/paradius.mjs`, `dist/roles/plugin-updater/index.mjs` |
+| `PARADIUS_CWD` | `dist/bin/attach.mjs`, `dist/bin/sync-docs.mjs`, `dist/cli/analytics-cmd.mjs`, `dist/cli/metrics-cmd.mjs`, `dist/hooks/after-mcp-dispatch.mjs`, `dist/hooks/before-compact-warn.mjs`, `dist/hooks/before-mcp-dispatch.mjs`, `dist/hooks/before-read-file-secrets.mjs`, `dist/hooks/before-shell-agent-deny.mjs`, `dist/hooks/before-shell-mutator-deny.mjs`, `dist/hooks/before-tool-task-deny.mjs`, `dist/hooks/session-start.mjs`, `dist/lib/attachment-store.mjs`, `dist/lib/hook-cwd.mjs`, `dist/lib/plugin-repo.mjs`, `dist/lib/session-reconstruction.mjs`, `dist/lib/workspace-resolve.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs`, `dist/mcp-server/tools/paradius-recover.mjs`, `dist/paradius.mjs`, `dist/roles/plugin-updater/index.mjs` |
 | `PARADIUS_DASHBOARD_PORT` | `dist/cli/analytics-cmd.mjs`, `dist/paradius.mjs` |
 | `PARADIUS_DEBUG` | `dist/hooks/before-mcp-dispatch.mjs`, `dist/hooks/session-start.mjs`, `dist/lib/debug-flag.mjs` |
-| `PARADIUS_DEV_REPO` | `dist/hooks/before-shell-mutator-deny.mjs`, `dist/hooks/session-start.mjs`, `dist/lib/plugin-repo.mjs`, `dist/lib/shell-mutator-policy.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs`, `dist/roles/plugin-updater/index.mjs` |
+| `PARADIUS_DEV_REPO` | `dist/hooks/session-start.mjs`, `dist/lib/plugin-repo.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs`, `dist/roles/plugin-updater/index.mjs` |
 | `PARADIUS_GATE_MODE` | `dist/hooks/before-mcp-dispatch.mjs` |
 | `PARADIUS_INSTALL_DIR` | `dist/hooks/session-start.mjs` |
 | `PARADIUS_PARENT_DISPATCH_ID` | `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/hooks/before-mcp-dispatch.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs` |
@@ -441,7 +440,7 @@ Meaning/default columns are intentionally omitted here — see hook and dispatch
 | `PARADIUS_SUBAGENT_SESSION` | `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/hooks/before-shell-mutator-deny.mjs`, `dist/lib/shell-mutator-policy.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs` |
 | `PARADIUS_SUBTASK_ID` | `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs` |
 | `PARADIUS_TEST_NDJSON_MAX_BYTES` | `dist/dispatcher/print-session.mjs`, `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/hooks/after-mcp-dispatch.mjs`, `dist/hooks/before-compact-warn.mjs`, `dist/hooks/before-mcp-dispatch.mjs`, `dist/hooks/before-read-file-secrets.mjs`, `dist/hooks/before-shell-agent-deny.mjs`, `dist/hooks/before-shell-mutator-deny.mjs`, `dist/hooks/before-tool-task-deny.mjs`, `dist/hooks/session-start.mjs`, `dist/lib/logger.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-bypass.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs`, `dist/mcp-server/tools/paradius-session-complete.mjs` |
-| `PARADIUS_UPSTREAM_URL` | `dist/hooks/before-shell-mutator-deny.mjs`, `dist/lib/plugin-repo.mjs`, `dist/lib/shell-mutator-policy.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs`, `dist/roles/plugin-updater/index.mjs` |
+| `PARADIUS_UPSTREAM_URL` | `dist/lib/plugin-repo.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs`, `dist/roles/plugin-updater/index.mjs` |
 | `PARADIUS_USER_CONFIG` | `dist/config/overlay/loader.mjs`, `dist/config/workspace/models.mjs`, `dist/dispatcher/print-session.mjs`, `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/hooks/before-mcp-dispatch.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs`, `dist/paradius.mjs` |
 <!-- /paradius:gen -->
 

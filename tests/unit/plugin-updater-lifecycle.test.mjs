@@ -2,126 +2,114 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { runPluginUpdaterLifecycle } from "../../dist/roles/plugin-updater/index.mjs";
 
-describe("plugin-updater lifecycle", () => {
-  it("happy path emits git and pnpm commands in order", async () => {
-    const gitCalls = [];
-    const pnpmScripts = [];
-    const stashLists = [];
+const noopReadStatus = async () => "";
 
-    const runGit = async (args) => {
-      gitCalls.push(args.join(" "));
-    };
-    const stashList = async () => {
-      stashLists.push("list");
-      return "";
-    };
+describe("plugin-updater lifecycle (validator-only)", () => {
+  it("happy path runs validation in order and never invokes git mutations", async () => {
+    const pnpmScripts = [];
+    const gitCalls = [];
     const pnpm = async (script) => {
       pnpmScripts.push(script);
       return { ok: true, output: script };
+    };
+    const readStatus = async (args) => {
+      gitCalls.push(args.join(" "));
+      return " M src/foo.ts\n?? bar.txt\n";
     };
 
     const result = await runPluginUpdaterLifecycle({
       sessionId: "sess",
       dispatchId: "disp",
-      env: { PARADIUS_DEV_REPO: "/dev/repo", PARADIUS_UPSTREAM_URL: "git@x:y.git" },
-      runGit,
-      stashList,
+      env: { PARADIUS_DEV_REPO: "/dev/repo" },
       pnpm,
-      readHeadSha: async () => "abc123",
+      readStatus,
     });
 
     assert.equal(result.ok, true);
-    assert.match(result.message, /Ready to promote/);
-    assert.match(result.message, /abc123/);
-    assert.match(result.message, /paradius-install/);
-
-    assert.ok(gitCalls.some((c) => c.includes("clone") || c.includes("pull")));
-    assert.ok(
-      gitCalls.some((c) => c.includes("stash push") && c.includes("paradius-updater:sess:disp")),
-    );
-    assert.ok(gitCalls.some((c) => c.includes("stash pop")));
-    assert.ok(gitCalls.some((c) => c.includes("commit")));
-    assert.ok(gitCalls.some((c) => c.includes("push origin main")));
+    assert.match(result.message, /Validation passed at \/dev\/repo/);
+    assert.match(result.message, /pnpm test, pnpm build, pnpm paradius-doctor/);
+    assert.match(result.message, /Worktree has 2 pending changes/);
+    assert.match(result.message, /commit\/push manually/);
 
     assert.deepEqual(pnpmScripts, ["test", "build", "paradius-doctor"]);
-    assert.ok(stashLists.length >= 1);
+    // Read-only `git status --porcelain` is allowed; nothing else.
+    assert.deepEqual(
+      gitCalls,
+      ["-C /dev/repo status --porcelain"],
+      `unexpected git calls: ${gitCalls.join(" | ")}`,
+    );
   });
 
-  it("validation failure skips stash pop and commit", async () => {
-    const gitCalls = [];
-    const runGit = async (args) => {
-      gitCalls.push(args.join(" "));
-    };
-
+  it("clean worktree reports no pending changes and no promote hint", async () => {
     const result = await runPluginUpdaterLifecycle({
       sessionId: "s",
       dispatchId: "d",
       env: { PARADIUS_DEV_REPO: "/r" },
-      runGit,
-      stashList: async () => "",
-      pnpm: async (script) => {
-        if (script === "test") {
-          return { ok: false, output: "fail", error: "tests failed" };
-        }
-        return { ok: true, output: "" };
-      },
+      pnpm: async () => ({ ok: true, output: "" }),
+      readStatus: async () => "",
+    });
+
+    assert.equal(result.ok, true);
+    assert.match(result.message, /Worktree clean\./);
+    assert.match(result.message, /nothing to promote/);
+  });
+
+  it("validation failure surfaces the failing script and leaves worktree untouched", async () => {
+    const result = await runPluginUpdaterLifecycle({
+      sessionId: "s",
+      dispatchId: "d",
+      env: { PARADIUS_DEV_REPO: "/r" },
+      pnpm: async (script) =>
+        script === "test"
+          ? { ok: false, output: "fail", error: "tests failed" }
+          : { ok: true, output: "" },
+      readStatus: noopReadStatus,
     });
 
     assert.equal(result.ok, false);
-    assert.match(result.message, /validate/);
-    assert.equal(
-      gitCalls.some((c) => c.includes("stash pop")),
-      false,
-    );
-    assert.equal(
-      gitCalls.some((c) => c.includes("commit")),
-      false,
-    );
+    assert.match(result.message, /Failed at step validate/);
+    assert.match(result.message, /tests failed/);
+    assert.match(result.message, /uncommitted work was left in place/);
   });
 
-  it("build failure after passing test stops before finalize", async () => {
-    const gitCalls = [];
-    const runGit = async (args) => {
-      gitCalls.push(args.join(" "));
-    };
-
+  it("build failure after passing test stops before doctor", async () => {
+    const calls = [];
     const result = await runPluginUpdaterLifecycle({
       sessionId: "s",
       dispatchId: "d",
       env: { PARADIUS_DEV_REPO: "/r" },
-      runGit,
-      stashList: async () => "",
       pnpm: async (script) => {
+        calls.push(script);
         if (script === "test") return { ok: true, output: "" };
         if (script === "build")
           return { ok: false, output: "esbuild error", error: "build failed" };
         return { ok: true, output: "" };
       },
+      readStatus: noopReadStatus,
     });
 
     assert.equal(result.ok, false);
-    assert.match(result.message, /validate/);
-    assert.equal(
-      gitCalls.some((c) => c.includes("stash pop")),
-      false,
-    );
+    assert.match(result.message, /Failed at step validate/);
+    assert.deepEqual(calls, ["test", "build"]);
   });
 
-  it("skips duplicate stash when marker already in stash list", async () => {
-    let stashPushCount = 0;
-    const runGit = async (args) => {
-      if (args.includes("stash") && args.includes("push")) stashPushCount += 1;
-    };
-
-    await runPluginUpdaterLifecycle({
+  it("work step failure short-circuits before validation", async () => {
+    let pnpmCalled = 0;
+    const result = await runPluginUpdaterLifecycle({
       sessionId: "s",
       dispatchId: "d",
       env: { PARADIUS_DEV_REPO: "/r" },
-      runGit,
-      stashList: async () => "stash@{0}: On main: paradius-updater:s:d\n",
-      pnpm: async () => ({ ok: true, output: "" }),
+      work: async () => ({ ok: false, output: "could not write file", error: "EACCES" }),
+      pnpm: async () => {
+        pnpmCalled += 1;
+        return { ok: true, output: "" };
+      },
+      readStatus: noopReadStatus,
     });
 
-    assert.equal(stashPushCount, 0);
+    assert.equal(result.ok, false);
+    assert.match(result.message, /Failed at step work/);
+    assert.match(result.message, /EACCES/);
+    assert.equal(pnpmCalled, 0);
   });
 });

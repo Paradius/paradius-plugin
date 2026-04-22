@@ -7,23 +7,20 @@ export type PluginUpdaterLifecycleFn = (input: {
   sessionId: string;
   dispatchId: string;
   env?: NodeJS.ProcessEnv;
-  changeLines?: string[];
 }) => Promise<{ ok: boolean; message: string }>;
 
 export async function dispatchPluginUpdater(
-  args: DispatchInput,
+  _args: DispatchInput,
   deps: { pluginUpdaterLifecycle: PluginUpdaterLifecycleFn },
 ): Promise<DispatchOutput> {
   const sessionId = resolveSessionId(process.env);
   const dispatchId = generateDispatchId();
-  const changeLines = args.updater?.changeLines;
 
   try {
     const r = await deps.pluginUpdaterLifecycle({
       sessionId,
       dispatchId,
       env: process.env,
-      ...(changeLines ? { changeLines } : {}),
     });
     if (!r.ok) return failureOutput("PLUGIN_UPDATER_LIFECYCLE_FAILED", r.message);
     return {

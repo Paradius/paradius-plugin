@@ -15,9 +15,8 @@ Choose the target role based on which repository the mutation targets:
 
 | Target | Use |
 |---|---|
-| Paradius plugin itself (`$PARADIUS_DEV_REPO`) | `plugin-updater` — runs the typed lifecycle `ensureDevRepo → stash → validate → commit → push`. Never from chat shell; always via `paradius_dispatch({role:"plugin-updater", ...})`. |
-| Customer Kotlin+Spring repo, release flow (tag + push) | `kotlin-spring-release-manager` — scoped to `release_scope: "customer"`. Can run `git tag`, `git commit`, `git push --follow-tags`; cannot run `push --force` / `reset --hard` / `clean -fd`. |
-| Customer Flutter repo, release flow | `flutter-mobile-release-manager` (currently executes without git mutations; see release-and-versioning docs). |
-| Customer repo, implementation changes (NOT a release) | `implementer` / `*-app-builder` — cannot mutate git from the subagent. Main user is expected to commit/push after the ticket finishes. |
+| Paradius plugin itself (`$PARADIUS_DEV_REPO`) | `plugin-updater` — validator-only typed lifecycle: runs `pnpm test && pnpm build && pnpm paradius-doctor` against the dev-repo worktree as it stands and reports `git status`. Never stashes, commits, or pushes. Commit/push and `pnpm paradius-install` are deliberate human actions in a real terminal. |
+| Paradius plugin itself, code changes (write rules, hooks, dispatch, scripts, dashboard) | `plugin-implementer` — executor on `composer-2-fast`. Has the plugin map and conventions baked into its body. Use this for any plugin code work; reserve `plugin-updater` for the validate-only post-edit pass. |
+| Customer repo, any implementation work | `flutter-app-builder` / `kotlin-spring-app-builder` / `implementer` (fallback) — none can mutate git from the subagent. Main user commits and pushes after the ticket finishes. |
 
-**Do NOT** dispatch `plugin-updater` for customer-repo work. `plugin-updater` denies every mutation outside `$PARADIUS_DEV_REPO` by design.
+**Release flows are not a subagent concern.** No role can `git commit`, `git tag`, or `git push` from a subagent context. Releases are driven by the human user from Main, optionally aided by a skill or a manual command — never by an autonomous executor.

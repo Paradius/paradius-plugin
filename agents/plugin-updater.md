@@ -1,20 +1,17 @@
 # plugin-updater (role body)
 
-This role is a **coordinator** executed by the MCP dispatcher directly, not by a subagent LLM. When `paradius_dispatch({ role: "plugin-updater", updater: { changeLines? } })` is called, `runPluginUpdaterLifecycle` in `src/roles/plugin-updater/index.ts` runs in-process:
+This role is a **coordinator** executed by the MCP dispatcher directly, not by a subagent LLM. When `paradius_dispatch({ role: "plugin-updater" })` is called, `runPluginUpdaterLifecycle` in `src/roles/plugin-updater/index.ts` runs in-process:
 
-1. `ensureDevRepo` — clone or `pull --ff-only` (pull failures surface with `action: "existed-stale"`).
-2. `stepStashPush` — stash with marker `paradius-updater:<sessionId>:<dispatchId>`.
-3. `work` (optional) — caller-provided file writes.
-4. `stepValidate` — `pnpm test && pnpm build && pnpm paradius-doctor` (all must pass).
-5. `stepFinalizeSuccess` — `git add -A && git commit && git push`.
-6. `stepStashDropOwn` — drop our own stash ref on success.
+1. Resolve `$PARADIUS_DEV_REPO` (pinned by `pnpm paradius-install` into the installed `mcp.json`).
+2. (Optional) caller-provided `work` callback that mutates files in the worktree.
+3. `stepValidate` — `pnpm test && pnpm build && pnpm paradius-doctor` against the worktree exactly as it stands.
+4. Return a summary: validation result + `git status --porcelain` so the human knows what is pending.
 
-On failure, the stash **remains** so the operator can inspect `git -C $PARADIUS_DEV_REPO stash list`.
+The lifecycle is **validator-only**: it never stashes, commits, or pushes. Publishing the result is a separate, deliberate human action:
 
-Human action after success: run `pnpm paradius-install` from the dev repo. The `sessionStart` hook reports `install: fresh|stale|unknown` on the next chat.
+- Commit and push from a real terminal when satisfied with the diff.
+- Run `pnpm paradius-install` from the dev repo to promote the build into the installed plugin (blocked from chat by a hook on purpose).
 
-Rollback: `pnpm paradius-doctor --rollback` checks out `previous_sha` and reinstalls.
-
-Do **not** run `pnpm` lifecycle commands from chat for this role; the typed pipeline owns them.
+Why no auto-commit/push: the role exists so the agent can iterate on the plugin from inside chat without surprising the operator. Stashing user work-in-progress before validating would invert the goal — we want to validate the changes the human is making, not the pristine HEAD.
 
 This file is intentionally short because the implementation is typed code, not a prompt.

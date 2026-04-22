@@ -4,21 +4,30 @@ import { handleParadiusDispatch } from "../../dist/mcp-server/tools/paradius-dis
 
 test("dispatch({role:'plugin-updater'}) invokes runPluginUpdaterLifecycle (not LLM)", async () => {
   let lifecycleCalled = 0;
-  const fakeLifecycle = async () => {
+  let lastInput = null;
+  const fakeLifecycle = async (input) => {
     lifecycleCalled++;
-    return { ok: true, message: "Ready to promote. SHA deadbeef" };
+    lastInput = input;
+    return { ok: true, message: "Validation passed at /dev/repo." };
   };
   const r = await handleParadiusDispatch(
     {
       role: "plugin-updater",
-      task: "update ensureDevRepo contract",
-      updater: { changeLines: ["propagate pull stderr"] },
+      task: "validate current dev-repo worktree",
     },
     { pluginUpdaterLifecycle: fakeLifecycle },
   );
   assert.equal(r.ok, true);
   assert.equal(lifecycleCalled, 1, "lifecycle should be invoked exactly once");
-  assert.match(r.result, /Ready to promote/);
+  assert.match(r.result, /Validation passed/);
+  assert.ok(lastInput?.sessionId, "wiring must pass a sessionId to the lifecycle");
+  assert.ok(lastInput?.dispatchId, "wiring must pass a dispatchId to the lifecycle");
+  // Wiring no longer threads an `updater` payload — the lifecycle is purely a validator.
+  assert.equal(
+    lastInput?.changeLines,
+    undefined,
+    "validator-only lifecycle must not receive changeLines",
+  );
 });
 
 test("dispatch({role:'plugin-updater'}) returns PLUGIN_UPDATER_LIFECYCLE_FAILED on lifecycle failure", async () => {

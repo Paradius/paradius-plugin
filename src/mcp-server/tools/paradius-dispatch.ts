@@ -50,16 +50,6 @@ export const PARADIUS_DISPATCH_TOOL = {
         description:
           "Override the role's model. Accepts a symbolic alias (COMPOSER, SONNET, FALLBACK) or a literal cursor-agent slug. Use after a CLI_RATE_LIMITED error to retry on the free tier without editing config.",
       },
-      updater: {
-        type: "object",
-        properties: {
-          changeLines: {
-            type: "array",
-            items: { type: "string", maxLength: 200 },
-            maxItems: 20,
-          },
-        },
-      },
       subproject_cwd: {
         type: "string",
         minLength: 1,

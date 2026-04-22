@@ -7,6 +7,10 @@ import type { RoleConfig } from "./schema.js";
  *
  * Reviewer variants (`flutter-code-reviewer`, `objective-reviewer`, `kotlin-spring-code-reviewer`)
  * are merged into `code-reviewer` at dispatch time — see {@link ./resolver.ts}.
+ *
+ * Model hierarchy: SONNET = thinkers (review/research/architect/plan),
+ * COMPOSER = code-pounders (implement/test-writing). Release managers are not
+ * a role — commits/pushes are Main's exclusive responsibility.
  */
 export const ROLES_TABLE: Record<string, RoleConfig> = {
   explore: {
@@ -29,7 +33,7 @@ export const ROLES_TABLE: Record<string, RoleConfig> = {
   },
   "code-reviewer": {
     tier: "executor",
-    model: "COMPOSER",
+    model: "SONNET",
     mcps: [],
     sandbox: "enabled",
     rules: ["core"],
@@ -38,7 +42,7 @@ export const ROLES_TABLE: Record<string, RoleConfig> = {
   },
   "docs-researcher": {
     tier: "executor",
-    model: "COMPOSER",
+    model: "SONNET",
     mcps: ["context7"],
     sandbox: "disabled",
     rules: ["core"],
@@ -57,7 +61,7 @@ export const ROLES_TABLE: Record<string, RoleConfig> = {
   },
   "structured-explainer": {
     tier: "executor",
-    model: "COMPOSER",
+    model: "SONNET",
     mcps: [],
     sandbox: "enabled",
     rules: [],
@@ -75,7 +79,7 @@ export const ROLES_TABLE: Record<string, RoleConfig> = {
   },
   implementer: {
     tier: "executor",
-    model: "SONNET",
+    model: "COMPOSER",
     mcps: ["dart?", "figma?"],
     sandbox: "disabled",
     rules: ["core", "flutter?", "simpl?"],
@@ -100,7 +104,7 @@ export const ROLES_TABLE: Record<string, RoleConfig> = {
 
   "flutter-app-builder": {
     tier: "executor",
-    model: "SONNET",
+    model: "COMPOSER",
     mcps: ["dart", "figma?"],
     sandbox: "disabled",
     rules: ["core", "flutter", "simpl?"],
@@ -108,24 +112,16 @@ export const ROLES_TABLE: Record<string, RoleConfig> = {
   },
   "flutter-test-writer": {
     tier: "executor",
-    model: "SONNET",
+    model: "COMPOSER",
     mcps: ["dart"],
     sandbox: "disabled",
     rules: ["core", "flutter?", "simpl?"],
     default_intent: "modify",
   },
-  "flutter-mobile-release-manager": {
-    tier: "executor",
-    model: "SONNET",
-    mcps: ["dart"],
-    sandbox: "disabled",
-    rules: ["core", "flutter"],
-    default_intent: "modify",
-  },
 
   "kotlin-spring-app-builder": {
     tier: "executor",
-    model: "SONNET",
+    model: "COMPOSER",
     mcps: ["context7"],
     sandbox: "disabled",
     rules: ["core", "kotlin", "spring", "simpl-spring?"],
@@ -134,22 +130,12 @@ export const ROLES_TABLE: Record<string, RoleConfig> = {
   },
   "kotlin-spring-test-writer": {
     tier: "executor",
-    model: "SONNET",
+    model: "COMPOSER",
     mcps: ["context7?"],
     sandbox: "disabled",
     rules: ["core", "kotlin", "spring?", "simpl-spring?"],
     default_intent: "modify",
     knowledge_docs: "assets/docs/paradius/kotlin-spring/testing-conventions.md",
-  },
-  "kotlin-spring-release-manager": {
-    tier: "executor",
-    model: "SONNET",
-    mcps: ["context7?"],
-    sandbox: "disabled",
-    rules: ["core", "kotlin", "spring", "simpl-spring?"],
-    default_intent: "modify",
-    knowledge_docs: "assets/docs/paradius/kotlin-spring/release-and-versioning.md",
-    release_scope: "customer",
   },
 
   "plugin-architect": {
@@ -159,6 +145,18 @@ export const ROLES_TABLE: Record<string, RoleConfig> = {
     sandbox: "enabled",
     rules: ["core"],
     default_intent: "ambiguous",
+  },
+
+  "plugin-implementer": {
+    tier: "executor",
+    model: "COMPOSER",
+    mcps: ["paradius", "context7"],
+    sandbox: "enabled",
+    rules: ["core"],
+    default_intent: "modify",
+    body_path: "agents/plugin-implementer.md",
+    knowledge_docs: "assets/docs/internals/*",
+    dev_repo_only: true,
   },
 
   // --- Tier "coordinator" (sonnet, re-dispatcha) ---
@@ -181,8 +179,6 @@ export const ROLES_TABLE: Record<string, RoleConfig> = {
     max_dispatches_per_session: 15,
     body_path: "agents/plugin-updater.md",
     knowledge_docs: "assets/docs/internals/*",
-    git_scope: "full",
     dev_repo_only: true,
-    release_scope: "dev",
   },
 };

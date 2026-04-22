@@ -21,11 +21,6 @@ export const DispatchInputObjectSchema = z.object({
    * `model_override: "FALLBACK"` once the user consents.
    */
   model_override: z.string().min(1).optional(),
-  updater: z
-    .object({
-      changeLines: z.array(z.string().max(200)).max(20).optional(),
-    })
-    .optional(),
   /**
    * Optional absolute path to a submodule inside the workspace where the
    * subagent should execute (e.g. `/path/to/monorepo/flo`). When provided:

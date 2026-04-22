@@ -80,3 +80,27 @@ test("rewriteMcpAbsolutePaths is idempotent on a second install", async () => {
   assert.equal(first, second, "mcp.json should be byte-identical on idempotent reinstall");
   await rm(dest, { recursive: true, force: true });
 });
+
+test("paradius-install pins PARADIUS_DEV_REPO env on every mcp server", async () => {
+  const dest = join(tmpdir(), `pdx-mcp-env-${Date.now()}`);
+  await mkdir(dest, { recursive: true });
+  const r = spawnSync(
+    "node",
+    [resolve(pluginRoot, "scripts/paradius-install.mjs"), "--dest", dest],
+    { cwd: pluginRoot },
+  );
+  assert.equal(r.status, 0, r.stderr.toString());
+  const mcp = JSON.parse(await readFile(join(dest, "mcp.json"), "utf8"));
+  const servers = mcp.mcpServers ?? {};
+  assert.ok(Object.keys(servers).length > 0, "expected at least one mcp server");
+  for (const [name, cfg] of Object.entries(servers)) {
+    assert.ok(cfg && typeof cfg === "object", `[${name}] expected object config`);
+    assert.ok(cfg.env && typeof cfg.env === "object", `[${name}] expected env object`);
+    assert.equal(
+      cfg.env.PARADIUS_DEV_REPO,
+      pluginRoot,
+      `[${name}] expected PARADIUS_DEV_REPO to equal the source checkout`,
+    );
+  }
+  await rm(dest, { recursive: true, force: true });
+});

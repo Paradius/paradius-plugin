@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { copyPlugin, setExecutableBits } from "./lib/copy-plugin.mjs";
 import { resolveInstallDestDir } from "./lib/install-dest.mjs";
 import { readInstallState, writeInstallState } from "./lib/install-state.mjs";
-import { rewriteMcpAbsolutePaths } from "./lib/rewrite-mcp-paths.mjs";
+import { rewriteMcpAbsolutePaths, writeMcpDevRepoEnv } from "./lib/rewrite-mcp-paths.mjs";
 
 async function recordInstallState({ destDir, sourceRepoPath, previous_sha }) {
   const shaResult = spawnSync("git", ["-C", sourceRepoPath, "rev-parse", "HEAD"], {
@@ -59,6 +59,14 @@ async function main() {
   if (mcpRewrite.present) {
     console.log(
       `paradius install: mcp.json ${mcpRewrite.rewritten > 0 ? `rewritten (${mcpRewrite.rewritten} path${mcpRewrite.rewritten === 1 ? "" : "s"})` : "absolute paths already"}`,
+    );
+  }
+  // Pin PARADIUS_DEV_REPO to this checkout so the MCP server (and plugin-updater)
+  // always know where the dev repo lives — Cursor doesn't propagate workspace env vars.
+  const envWrite = await writeMcpDevRepoEnv(destDir, sourceDir);
+  if (envWrite.present) {
+    console.log(
+      `paradius install: mcp.json PARADIUS_DEV_REPO ${envWrite.updated > 0 ? `pinned (${envWrite.updated} server${envWrite.updated === 1 ? "" : "s"})` : "already pinned"} \u2192 ${sourceDir}`,
     );
   }
   await recordInstallState({ destDir, sourceRepoPath: sourceDir, previous_sha });

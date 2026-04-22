@@ -3,9 +3,7 @@ import { describe, it } from "node:test";
 import { decideShellMutatorPolicy } from "../../dist/lib/shell-mutator-policy.mjs";
 
 describe("shell mutator policy", () => {
-  const dev = "/home/dev/paradius-plugin";
-
-  it("main: safe and unknown allow; push asks; commit allows", () => {
+  it("main: safe and unknown allow; push asks; commit asks", () => {
     const env = { ...process.env };
     env.PARADIUS_SUBAGENT_SESSION = undefined;
     env.PARADIUS_SUBAGENT_ROLE = undefined;
@@ -19,7 +17,7 @@ describe("shell mutator policy", () => {
     );
     assert.equal(
       decideShellMutatorPolicy({ command: "git commit -m x", cwd: "/tmp" }, env).permission,
-      "allow",
+      "ask",
     );
     assert.equal(
       decideShellMutatorPolicy({ command: "git push origin main", cwd: "/tmp" }, env).permission,
@@ -48,7 +46,8 @@ describe("shell mutator policy", () => {
     );
   });
 
-  it("plugin-updater in dev repo: commit allow, force push deny", () => {
+  it("plugin-updater in dev repo: commit denied, force push denied", () => {
+    const dev = "/home/dev/paradius-plugin";
     const env = {
       ...process.env,
       PARADIUS_SUBAGENT_SESSION: "1",
@@ -57,7 +56,7 @@ describe("shell mutator policy", () => {
     };
     assert.equal(
       decideShellMutatorPolicy({ command: "git commit -m x", cwd: `${dev}/src` }, env).permission,
-      "allow",
+      "deny",
     );
     assert.equal(
       decideShellMutatorPolicy({ command: "git push --force origin main", cwd: `${dev}/src` }, env)
@@ -67,6 +66,7 @@ describe("shell mutator policy", () => {
   });
 
   it("plugin-updater outside dev repo: deny", () => {
+    const dev = "/home/dev/paradius-plugin";
     const env = {
       ...process.env,
       PARADIUS_SUBAGENT_SESSION: "1",
@@ -80,6 +80,7 @@ describe("shell mutator policy", () => {
   });
 
   it("plugin-updater: paradius-install denied", () => {
+    const dev = "/home/dev/paradius-plugin";
     const env = {
       ...process.env,
       PARADIUS_SUBAGENT_SESSION: "1",
