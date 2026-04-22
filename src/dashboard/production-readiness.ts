@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { resolveInstallDir } from "../lib/install-dir.js";
 import { type ReadInstallStateResult, readInstallState } from "../lib/install-state.js";
 import { type TicketCostRow, ticketCosts } from "../lib/metrics-queries.js";
 import type { DateWindow } from "./query-window.js";
@@ -41,7 +42,7 @@ export async function getProductionReadinessData(
     }
   }
 
-  const install_state = await readInstallState(cwd);
+  const install_state = await readInstallState(resolveInstallDir());
   const rawLimit = opts.ticketLimit ?? 20;
   const limit = Math.min(100, Math.max(1, rawLimit));
   const { rows } = await ticketCosts(cwd, { dateWindow: opts.dateWindow });

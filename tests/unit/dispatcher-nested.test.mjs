@@ -40,13 +40,15 @@ describe("nested dispatch budget parenting", () => {
 
   it("stores parent_id for child dispatches", async () => {
     const { cwd, assetsDir } = sandbox;
+    const baseEnv = { ...process.env, PARADIUS_SESSION_ID: NESTED_SESS };
+    Reflect.deleteProperty(baseEnv, "PARADIUS_PARENT_DISPATCH_ID");
     const outCoord = await runDispatch(
       { role: "planner", task: "coord" },
       {
         cwd,
         assetsDir,
         clientFactory: clientFactoryFor(MOCK_PRINT),
-        env: { ...process.env, PARADIUS_SESSION_ID: NESTED_SESS },
+        env: baseEnv,
       },
     );
     assert.equal(outCoord.ok, true);

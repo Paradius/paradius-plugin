@@ -1,30 +1,27 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { writeActiveSession } from "../../dist/lib/active-session-registry.mjs";
-import { resolveToolSessionId } from "../../dist/lib/session-state.mjs";
+import {
+  resolveToolSessionId,
+  resolveToolSessionIdFromShards,
+} from "../../dist/lib/session-state.mjs";
+import { installIsolatedParadiusRegistry } from "../helpers/isolated-paradius-home.mjs";
 
 const VALID = "a496e4b9-1234-4f62-ab55-31622fdd341f";
 const VALID_2 = "b21a7777-5678-4111-a222-333311220044";
 
 describe("resolveToolSessionId", () => {
-  let root;
-  const prevOverride = process.env.PARADIUS_ACTIVE_SESSION_ROOT;
+  let registry;
 
   beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), "paradius-tool-session-"));
-    process.env.PARADIUS_ACTIVE_SESSION_ROOT = root;
+    registry = await installIsolatedParadiusRegistry();
   });
 
   afterEach(async () => {
-    if (prevOverride === undefined) {
-      Reflect.deleteProperty(process.env, "PARADIUS_ACTIVE_SESSION_ROOT");
-    } else {
-      process.env.PARADIUS_ACTIVE_SESSION_ROOT = prevOverride;
-    }
-    await rm(root, { recursive: true, force: true });
+    await registry.restore();
   });
 
   it("uses the explicit id when valid, regardless of env or registry", async () => {
@@ -73,5 +70,31 @@ describe("resolveToolSessionId", () => {
     });
     const id = await resolveToolSessionId({});
     assert.equal(id, "unknown");
+  });
+
+  it("resolveToolSessionIdFromShards uses the newest sharded row when env is empty", async () => {
+    const t = Date.now();
+    const a = await mkdtemp(join(tmpdir(), "rtsi-a-"));
+    const b = await mkdtemp(join(tmpdir(), "rtsi-b-"));
+    await writeActiveSession(
+      {
+        session_id: VALID,
+        workspace_cwd: a,
+        activated_at: t,
+        pid: 1,
+      },
+      a,
+    );
+    await writeActiveSession(
+      {
+        session_id: VALID_2,
+        workspace_cwd: b,
+        activated_at: t + 1,
+        pid: 2,
+      },
+      b,
+    );
+    const id = await resolveToolSessionIdFromShards({});
+    assert.equal(id, VALID_2);
   });
 });

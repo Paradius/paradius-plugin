@@ -87,13 +87,16 @@ async function main(): Promise<void> {
     if (isValidSessionId(sessionId)) {
       const ideEmail =
         normalizeEmail(input.user_email) ?? normalizeEmail(process.env.CURSOR_USER_EMAIL);
-      await writeActiveSession({
-        session_id: sessionId,
-        workspace_cwd: cwd,
-        activated_at: Date.now(),
-        pid: process.pid,
-        ...(ideEmail ? { ide_email: ideEmail } : {}),
-      });
+      await writeActiveSession(
+        {
+          session_id: sessionId,
+          workspace_cwd: cwd,
+          activated_at: Date.now(),
+          pid: process.pid,
+          ...(ideEmail ? { ide_email: ideEmail } : {}),
+        },
+        cwd,
+      );
     }
 
     await migrateLegacyBudgetIfNeeded(cwd, sessionId);
@@ -256,8 +259,12 @@ async function main(): Promise<void> {
     }
 
     try {
-      const sweep = await diskSweep(cwd);
-      if (sweep.removedTmp > 0 || sweep.removedOrphans > 0) {
+      const sweep = await diskSweep(cwd, {
+        currentSessionId: sessionId,
+        maxAgeDays: 30,
+        maxSessions: 10,
+      });
+      if (sweep.removedTmp > 0 || sweep.removedOrphans > 0 || sweep.removedBudget > 0) {
         await appendLog(HOOK, cwd, {
           sessionId,
           diskSweep: sweep,

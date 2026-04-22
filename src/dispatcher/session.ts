@@ -1,4 +1,4 @@
-import { stat } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { Budget, getBudgetPath } from "../config/budget.js";
 import {
@@ -15,8 +15,14 @@ import { type Logger, createLogger, logParadius } from "../lib/logger.js";
 import { nestedOpusDenyForModelId } from "../lib/nested-opus-guard.js";
 import { findPluginRoot } from "../lib/plugin-root.js";
 import { loadRules } from "../lib/rule-loader.js";
-import { generateDispatchId, resolveSessionId, sessionDir } from "../lib/session-state.js";
+import {
+  UNKNOWN_SESSION_ID,
+  generateDispatchId,
+  resolveToolSessionId,
+  sessionDir,
+} from "../lib/session-state.js";
 import { loadAgentBody } from "./agent-body.js";
+import { dispatchHeartbeatDir } from "./dispatch-heartbeat.js";
 import { failureOutput } from "./dispatch-output.js";
 import { resolveEnforcement } from "./permissions.js";
 import { PrintClient, type PrintClientOptions } from "./print-client.js";
@@ -132,7 +138,17 @@ export async function runDispatch(
       return failureOutput("NO_OPUS_NESTED", deny);
     }
   }
-  const sessionId = resolveSessionId(env);
+  // Use the tool-side resolver so long-lived callers (MCP server) fall back to
+  // the active-session registry when `PARADIUS_SESSION_ID` is absent from env.
+  // Bug 18 fix for the synchronous hook path was never propagated here; using
+  // the sync resolver caused every MCP-initiated dispatch to accrue against
+  // `~/.cursor-session/budget/unknown.json`, saturating the shared cap.
+  const sessionId = await resolveToolSessionId(env, {}, cwd);
+  if (sessionId === UNKNOWN_SESSION_ID) {
+    process.stderr.write(
+      "[paradius] WARNING: dispatch running under unknown session (registry TTL expired or missing)\n",
+    );
+  }
   const sDir = sessionDir(sessionId, cwd);
   const budget = deps?.budget ?? new Budget(getBudgetPath(cwd, sessionId), { sessionId });
   const reservation = await budget.reserve(dispatchId, requestedRole);
@@ -193,6 +209,8 @@ export async function runDispatch(
     workspaceCwd: cwd,
     modelOverride,
   });
+  const taskForLog =
+    parsedIn.data.task.length > 12_000 ? parsedIn.data.task.slice(0, 12_000) : parsedIn.data.task;
   await logParadius(cwd, {
     event: "mcp.dispatch.start",
     sessionId,
@@ -202,8 +220,10 @@ export async function runDispatch(
     tier: role.tier,
     model: effectiveModelId,
     modelAlias: role.model,
+    task: taskForLog,
     tokensEst: Math.max(1, Math.ceil(parsedIn.data.task.length / 4)),
   });
+  await mkdir(dispatchHeartbeatDir(sDir, dispatchId), { recursive: true });
   return runPrintSessionFlow({
     client,
     logger,
@@ -220,6 +240,7 @@ export async function runDispatch(
     parentDispatchId,
     timeoutMs,
     taskAbbrev,
+    taskFull: parsedIn.data.task,
     cwd,
     sessionId,
     subtaskId: parsedIn.data.subtaskId,

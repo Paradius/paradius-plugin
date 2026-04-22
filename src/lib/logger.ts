@@ -37,6 +37,28 @@ function effectiveMaxFileBytes(): number {
 const ROTATED_KEEP = 14;
 const NDJSON_NAME = "paradius.ndjson";
 
+export type ParadiusLogScope = "test" | "prod";
+
+export function resolveLogScope(): ParadiusLogScope {
+  const v = process.env.PARADIUS_LOG_SCOPE?.trim().toLowerCase();
+  if (v === "test") return "test";
+  return "prod";
+}
+
+/**
+ * NDJSON directory for session logs. `follow-env` uses {@link resolveLogScope};
+ * dashboard and production metrics use `prod` explicitly.
+ */
+export function resolveParadiusNdjsonDir(
+  cwd: string,
+  mode: "follow-env" | "prod" | "test",
+): string {
+  const scope: ParadiusLogScope =
+    mode === "follow-env" ? resolveLogScope() : mode === "test" ? "test" : "prod";
+  const sub = scope === "test" ? "logs-test" : "logs";
+  return join(cwd, ".cursor-session", sub);
+}
+
 /** Unified session observability log (NDJSON, append under file lock). */
 export interface ParadiusLogEntry {
   ts: string;
@@ -45,7 +67,7 @@ export interface ParadiusLogEntry {
 }
 
 function logsDir(cwd: string): string {
-  return join(cwd, ".cursor-session", "logs");
+  return resolveParadiusNdjsonDir(cwd, "follow-env");
 }
 
 function ndjsonPath(cwd: string): string {

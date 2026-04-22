@@ -2,6 +2,8 @@ import { mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { atomicWrite } from "./atomic-write.js";
 
+export const TASK_FULL_MAX_CHARS = 2000;
+
 export interface BreadcrumbInput {
   sessionDir: string;
   role: string;
@@ -16,6 +18,12 @@ export interface BreadcrumbInput {
   errorCode?: string;
   subtaskId?: string;
   decisions?: string[];
+  taskFull?: string;
+  outcome?: "ok" | "partial";
+  findings?: string[];
+  filesModified?: string[];
+  testStatus?: string;
+  followUps?: string[];
 }
 
 function padSequence(n: number): string {
@@ -46,6 +54,43 @@ export async function writeBreadcrumb(opts: BreadcrumbInput): Promise<string> {
     `stopReason: ${opts.stopReason}`,
     `errorCode: ${opts.errorCode ?? ""}`,
   );
+  if (typeof opts.taskFull === "string" && opts.taskFull.length > 0) {
+    const tf =
+      opts.taskFull.length > TASK_FULL_MAX_CHARS
+        ? opts.taskFull.slice(0, TASK_FULL_MAX_CHARS)
+        : opts.taskFull;
+    lines.push(`task_full: ${tf}`);
+  }
+  if (opts.outcome === "ok" || opts.outcome === "partial") {
+    lines.push(`outcome: ${opts.outcome}`);
+  }
+  if (Array.isArray(opts.findings)) {
+    for (const f of opts.findings) {
+      if (typeof f !== "string") continue;
+      const trimmed = f.trim();
+      if (trimmed.length === 0) continue;
+      lines.push(`finding: ${trimmed}`);
+    }
+  }
+  if (Array.isArray(opts.filesModified)) {
+    for (const f of opts.filesModified) {
+      if (typeof f !== "string") continue;
+      const trimmed = f.trim();
+      if (trimmed.length === 0) continue;
+      lines.push(`file_modified: ${trimmed}`);
+    }
+  }
+  if (typeof opts.testStatus === "string" && opts.testStatus.trim().length > 0) {
+    lines.push(`test_status: ${opts.testStatus.trim()}`);
+  }
+  if (Array.isArray(opts.followUps)) {
+    for (const f of opts.followUps) {
+      if (typeof f !== "string") continue;
+      const trimmed = f.trim();
+      if (trimmed.length === 0) continue;
+      lines.push(`follow_up: ${trimmed}`);
+    }
+  }
   if (Array.isArray(opts.decisions)) {
     for (const d of opts.decisions) {
       if (typeof d !== "string") continue;

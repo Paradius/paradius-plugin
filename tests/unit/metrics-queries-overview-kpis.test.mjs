@@ -13,7 +13,7 @@ describe("overviewKpis", () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "paradius-ov-"));
-    const logDir = join(dir, ".cursor-session", "logs");
+    const logDir = join(dir, ".cursor-session", "logs-test");
     await mkdir(logDir, { recursive: true });
     const lines = [
       JSON.stringify({

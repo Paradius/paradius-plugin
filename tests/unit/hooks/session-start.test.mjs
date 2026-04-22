@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
+import { installIsolatedParadiusRegistry } from "../../helpers/isolated-paradius-home.mjs";
 
 const HOOK = new URL("../../../dist/hooks/session-start.mjs", import.meta.url).pathname;
 
@@ -26,10 +27,13 @@ function runHook(input, env) {
 
 describe("session-start hook", () => {
   let cwd;
+  let registry;
   beforeEach(async () => {
     cwd = await mkdtemp(join(tmpdir(), "sess-"));
+    registry = await installIsolatedParadiusRegistry();
   });
   afterEach(async () => {
+    await registry.restore();
     await rm(cwd, { recursive: true, force: true });
   });
 
@@ -61,7 +65,7 @@ describe("session-start hook", () => {
     };
     const { code } = await runHook({ session_id: "ndjson-auto-test" }, env);
     assert.equal(code, 0);
-    const logPath = join(cwd, ".cursor-session", "logs", "paradius.ndjson");
+    const logPath = join(cwd, ".cursor-session", "logs-test", "paradius.ndjson");
     const logText = await readFile(logPath, "utf8");
     const lines = logText
       .trim()

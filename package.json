@@ -14,9 +14,9 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "pretest": "pnpm lint && pnpm build",
-    "test": "node --test --test-reporter=spec --test-force-exit --test-timeout=30000 tests/unit/*.test.mjs tests/unit/hooks/*.test.mjs tests/unit/gen-overview/*.test.mjs tests/integration/*.test.mjs tests/contract/*.test.mjs",
-    "test:only": "node --test --test-reporter=spec --test-force-exit --test-timeout=30000 tests/unit/*.test.mjs tests/unit/hooks/*.test.mjs tests/unit/gen-overview/*.test.mjs tests/integration/*.test.mjs tests/contract/*.test.mjs",
-    "test:tap": "node --test --test-force-exit --test-timeout=30000 tests/unit/*.test.mjs tests/unit/hooks/*.test.mjs tests/unit/gen-overview/*.test.mjs tests/integration/*.test.mjs tests/contract/*.test.mjs",
+    "test": "node --import ./tests/setup.mjs --test --test-reporter=spec --test-force-exit --test-timeout=30000 tests/unit/*.test.mjs tests/unit/hooks/*.test.mjs tests/unit/gen-overview/*.test.mjs tests/integration/*.test.mjs tests/contract/*.test.mjs",
+    "test:only": "node --import ./tests/setup.mjs --test --test-reporter=spec --test-force-exit --test-timeout=30000 tests/unit/*.test.mjs tests/unit/hooks/*.test.mjs tests/unit/gen-overview/*.test.mjs tests/integration/*.test.mjs tests/contract/*.test.mjs",
+    "test:tap": "node --import ./tests/setup.mjs --test --test-force-exit --test-timeout=30000 tests/unit/*.test.mjs tests/unit/hooks/*.test.mjs tests/unit/gen-overview/*.test.mjs tests/integration/*.test.mjs tests/contract/*.test.mjs",
     "test:e2e": "node --test --test-reporter=spec --test-force-exit --test-timeout=60000 tests/e2e/hooks-smoke.test.mjs",
     "test:replay": "node --test --test-reporter=spec --test-force-exit --test-timeout=30000 tests/unit/record-replay.test.mjs",
     "record:golden": "node scripts/record-golden.mjs",

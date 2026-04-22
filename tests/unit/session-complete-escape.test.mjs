@@ -57,7 +57,7 @@ describe("paradius_session_complete escape hatches", () => {
       root,
     );
     assert.equal(r.ok, true);
-    const nd = join(root, ".cursor-session", "logs", "paradius.ndjson");
+    const nd = join(root, ".cursor-session", "logs-test", "paradius.ndjson");
     const logText = await readFile(nd, "utf8");
     const lines = logText
       .trim()
@@ -118,7 +118,7 @@ describe("paradius_session_complete escape hatches", () => {
       async () => readFile(join(root, ".cursor-session", "close-challenges", `${id}.json`), "utf8"),
       (e) => e.code === "ENOENT",
     );
-    const nd = join(root, ".cursor-session", "logs", "paradius.ndjson");
+    const nd = join(root, ".cursor-session", "logs-test", "paradius.ndjson");
     const logText = await readFile(nd, "utf8");
     assert.match(logText, /session\.user_close_confirmed/);
   });

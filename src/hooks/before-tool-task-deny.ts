@@ -3,7 +3,7 @@ import { isBypassed } from "../lib/bypass-state.js";
 import { resolveHookCwd } from "../lib/hook-cwd.js";
 import { emit, emitError, readStdinJson } from "../lib/hook-io.js";
 import { appendLog, logParadius } from "../lib/logger.js";
-import { resolveSessionId } from "../lib/session-state.js";
+import { resolveToolSessionId } from "../lib/session-state.js";
 import { PreToolTaskStdinSchema } from "./hook-schemas.js";
 
 const HOOK = "before-tool-task-deny";
@@ -13,7 +13,7 @@ async function main(): Promise<void> {
     const raw = await readStdinJson<unknown>();
     PreToolTaskStdinSchema.parse(raw);
     const { cwd } = await resolveHookCwd(raw);
-    const sessionId = resolveSessionId(process.env);
+    const sessionId = await resolveToolSessionId(process.env, {}, cwd);
     if (await isBypassed(cwd, sessionId)) {
       await appendLog(HOOK, cwd, { bypass: true, session_id: sessionId });
       emit({ permission: "allow" });

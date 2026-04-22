@@ -25,7 +25,7 @@ describe("logParadius rotation", () => {
   });
 
   it("rotates when file exceeds max bytes and preserves prior content in gz", async () => {
-    const logDir = join(dir, ".cursor-session", "logs");
+    const logDir = join(dir, ".cursor-session", "logs-test");
     await mkdir(logDir, { recursive: true });
     const nd = join(logDir, "paradius.ndjson");
     const first = JSON.stringify({

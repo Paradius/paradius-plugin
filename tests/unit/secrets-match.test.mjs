@@ -54,3 +54,24 @@ for (const p of MUST_ALLOW) {
 test("empty path returns false (no crash)", () => {
   assert.equal(isSecretPath(""), false);
 });
+
+test("case-insensitive .env basename", () => {
+  assert.equal(isSecretPath(".ENV"), true);
+});
+
+test("*.env basename (non-dotenv) is secret", () => {
+  assert.equal(isSecretPath("prod.env"), true);
+  assert.equal(isSecretPath("development.env"), true);
+});
+
+test("case-insensitive ssh private key basename", () => {
+  assert.equal(isSecretPath("id_RSA"), true);
+});
+
+test(".env.example stays allowed", () => {
+  assert.equal(isSecretPath(".env.example"), false);
+});
+
+test("README is not secret", () => {
+  assert.equal(isSecretPath("README.md"), false);
+});

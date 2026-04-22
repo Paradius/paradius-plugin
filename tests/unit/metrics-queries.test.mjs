@@ -16,7 +16,7 @@ describe("metrics-queries", () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "paradius-mq-"));
-    const logDir = join(dir, ".cursor-session", "logs");
+    const logDir = join(dir, ".cursor-session", "logs-test");
     await mkdir(logDir, { recursive: true });
     const lines = [
       JSON.stringify({
@@ -77,7 +77,7 @@ describe("metrics-queries", () => {
   });
 
   it("oversized NDJSON line is salvaged via truncateNdjsonLine (truncated marker)", async () => {
-    const logDir = join(dir, ".cursor-session", "logs");
+    const logDir = join(dir, ".cursor-session", "logs-test");
     const huge = JSON.stringify({
       ts: "2026-04-18T10:00:00.000Z",
       event: "mcp.dispatch.start",

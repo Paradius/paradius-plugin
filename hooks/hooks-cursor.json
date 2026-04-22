@@ -15,6 +15,12 @@
         "matcher": "paradius_dispatch",
         "failClosed": true,
         "timeout": 10
+      },
+      {
+        "command": "node dist/hooks/before-mcp-bypass-confirm-tier.mjs",
+        "matcher": "paradius_bypass_confirm",
+        "failClosed": true,
+        "timeout": 5
       }
     ],
     "afterMCPExecution": [

@@ -160,6 +160,16 @@
         color: var(--muted);
         margin-bottom: 0.5rem;
       }
+      .empty-state {
+        text-align: center;
+        color: var(--muted);
+        padding: 1.5rem 0.75rem;
+      }
+      .empty-state__message {
+        margin: 0;
+        font-size: 0.9rem;
+        line-height: 1.45;
+      }
     </style>
     <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.3/dist/cdn.min.js"></script>
@@ -223,6 +233,7 @@
                 <option value="">any</option>
                 <option value="done">done</option>
                 <option value="running">running</option>
+                <option value="idle">idle</option>
                 <option value="disrupted">disrupted</option>
               </select>
             </label>
@@ -257,7 +268,10 @@
                   <template x-for="row in data.sessions.items" :key="row.sessionId">
                     <tr>
                       <td>
-                        <a :href="'#/sessions/' + encodeURIComponent(row.sessionId)" x-text="row.sessionId.slice(0, 8) + '…'"></a>
+                        <a
+                          :href="'#/sessions/' + encodeURIComponent(row.sessionId)"
+                          x-text="row.alias || (row.sessionId.slice(0, 8) + '…')"
+                        ></a>
                       </td>
                       <td x-text="row.started || ''"></td>
                       <td x-text="row.lastTs || ''"></td>
@@ -284,7 +298,9 @@
         <section>
           <template x-if="data.detail">
             <div>
-              <h2 x-text="'Session ' + data.detail.summary.sessionId"></h2>
+              <h2
+                x-text="'Session: ' + (data.detail.summary.alias || (data.detail.summary.sessionId.slice(0, 8) + '…'))"
+              ></h2>
               <p><span class="badge" x-text="data.detail.status"></span> · profile <span x-text="data.detail.summary.profile || '—'"></span></p>
               <div class="grid">
                 <div class="card">
@@ -336,7 +352,7 @@
             <label>To <input type="date" x-model="filters.to" /></label>
             <button type="button" @click="refresh()">Apply</button>
           </div>
-          <template x-if="data.roles">
+          <template x-if="data.roles && data.roles.length > 0">
             <div>
               <div class="chart-wrap"><canvas id="ch-role-bar"></canvas></div>
               <table>
@@ -367,6 +383,16 @@
                   </template>
                 </tbody>
               </table>
+            </div>
+          </template>
+          <template x-if="data.roles && data.roles.length === 0">
+            <div
+              class="empty-state"
+              id="panel-roles"
+              role="status"
+              aria-live="polite"
+            >
+              <p class="empty-state__message">No dispatches recorded yet &mdash; run a session to see role usage.</p>
             </div>
           </template>
         </section>
@@ -412,7 +438,7 @@
             <label>To <input type="date" x-model="filters.to" /></label>
             <button type="button" @click="refresh()">Apply</button>
           </div>
-          <template x-if="data.ticketCosts && data.ticketCosts.rows">
+          <template x-if="data.ticketCosts && data.ticketCosts.rows && data.ticketCosts.rows.length > 0">
             <div>
               <p class="meta" x-show="data.ticketCosts.last_updated_at">
                 Updated <span x-text="data.ticketCosts.last_updated_at"></span>
@@ -471,6 +497,18 @@
                   </tr>
                 </tfoot>
               </table>
+            </div>
+          </template>
+          <template
+            x-if="data.ticketCosts && data.ticketCosts.rows && data.ticketCosts.rows.length === 0"
+          >
+            <div
+              class="empty-state"
+              id="panel-ticket-costs"
+              role="status"
+              aria-live="polite"
+            >
+              <p class="empty-state__message">No tickets in this window. Cost tracking begins once a session completes.</p>
             </div>
           </template>
         </section>
@@ -555,7 +593,7 @@
             <label>To <input type="date" x-model="filters.to" /></label>
             <button type="button" @click="refresh()">Apply</button>
           </div>
-          <template x-if="data.truncs">
+          <template x-if="data.truncs && data.truncs.length > 0">
             <table>
               <thead>
                 <tr>
@@ -582,6 +620,16 @@
                 </template>
               </tbody>
             </table>
+          </template>
+          <template x-if="data.truncs && data.truncs.length === 0">
+            <div
+              class="empty-state"
+              id="panel-truncations"
+              role="status"
+              aria-live="polite"
+            >
+              <p class="empty-state__message">No truncations in this window &mdash; budget respected.</p>
+            </div>
           </template>
         </section>
       </template>
@@ -682,6 +730,14 @@
             const r = await this.apiFetch(url);
             if (!r.ok) return null;
             return r.json();
+          },
+          renderEmptyState(_panelId, message) {
+            const esc = String(message)
+              .replace(/&/g, "&amp;")
+              .replace(/</g, "&lt;")
+              .replace(/>/g, "&gt;")
+              .replace(/"/g, "&quot;");
+            return `<div class="empty-state" role="status" aria-live="polite"><p class="empty-state__message">${esc}</p></div>`;
           },
           flattenTree(nodes, depth) {
             const out = [];

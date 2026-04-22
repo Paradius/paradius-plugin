@@ -37,7 +37,7 @@ describe("rolesStats", () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "paradius-rs-"));
-    const logDir = join(dir, ".cursor-session", "logs");
+    const logDir = join(dir, ".cursor-session", "logs-test");
     await mkdir(logDir, { recursive: true });
     const durations = [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000];
     const lines = [];
@@ -80,7 +80,7 @@ describe("rolesStats", () => {
   });
 
   it("filters by from date on dispatch end ts", async () => {
-    const logDir = join(dir, ".cursor-session", "logs");
+    const logDir = join(dir, ".cursor-session", "logs-test");
     const lines = [
       ...dispatchPair("a1", "2026-01-01T00:00:00.000Z", "shell", "x", 50, "ok"),
       ...dispatchPair("a2", "2026-06-01T00:00:00.000Z", "shell", "x", 50, "ok"),

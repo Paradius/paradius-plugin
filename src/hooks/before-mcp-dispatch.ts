@@ -11,7 +11,7 @@ import { emit, emitError, readStdinJson } from "../lib/hook-io.js";
 import { classifyIntent } from "../lib/intent-classify.js";
 import { appendLog } from "../lib/logger.js";
 import { nestedOpusDenyForModelId } from "../lib/nested-opus-guard.js";
-import { resolveSessionId } from "../lib/session-state.js";
+import { resolveToolSessionId } from "../lib/session-state.js";
 const HOOK = "before-mcp-dispatch";
 const ASKQ_TTL_MS = 60_000;
 
@@ -19,7 +19,7 @@ async function main(): Promise<void> {
   try {
     const raw = await readStdinJson<unknown>();
     const { cwd } = await resolveHookCwd(raw);
-    const sessionId = resolveSessionId(process.env);
+    const sessionId = await resolveToolSessionId(process.env, {}, cwd);
     if (await isBypassed(cwd, sessionId)) {
       await appendLog(HOOK, cwd, { bypass: true, session_id: sessionId });
       emit({ permission: "allow" });

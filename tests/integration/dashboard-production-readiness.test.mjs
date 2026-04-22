@@ -7,10 +7,12 @@ import { createDashboardServer } from "../../dist/dashboard/server.mjs";
 
 test("/api/production-readiness returns cross-over, install state, ticket preview", async () => {
   const cwd = join(tmpdir(), `pdx-readiness-${Date.now()}`);
+  const installDir = join(tmpdir(), `pdx-install-${Date.now()}`);
   await mkdir(join(cwd, "docs", "evidence"), { recursive: true });
+  await mkdir(installDir, { recursive: true });
   await writeFile(join(cwd, "docs", "evidence", "cross-over-report.md"), "# Bench\n", "utf8");
   await writeFile(
-    join(cwd, ".paradius-install-state.json"),
+    join(installDir, ".paradius-install-state.json"),
     JSON.stringify({
       version: 1,
       installed_sha: "a".repeat(40),
@@ -22,6 +24,8 @@ test("/api/production-readiness returns cross-over, install state, ticket previe
     "utf8",
   );
 
+  const prevInstallDir = process.env.PARADIUS_INSTALL_DIR;
+  process.env.PARADIUS_INSTALL_DIR = installDir;
   const s = await createDashboardServer({ cwd });
   try {
     const r = await fetch(`${s.url}/api/production-readiness?limit=5`, {
@@ -43,6 +47,8 @@ test("/api/production-readiness returns cross-over, install state, ticket previe
   } finally {
     await s.close();
     await rm(cwd, { recursive: true, force: true });
+    await rm(installDir, { recursive: true, force: true });
+    process.env.PARADIUS_INSTALL_DIR = prevInstallDir;
   }
 });
 

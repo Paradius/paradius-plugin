@@ -13,7 +13,7 @@ describe("listSessions", () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "paradius-ls-"));
-    const logDir = join(dir, ".cursor-session", "logs");
+    const logDir = join(dir, ".cursor-session", "logs-test");
     await mkdir(logDir, { recursive: true });
     const lines = [
       JSON.stringify({
@@ -129,8 +129,8 @@ describe("listSessions", () => {
     assert.equal(items[1].sessionId, "s_done");
   });
 
-  it("marks all-ok without done marker as disrupted when idle", async () => {
-    const logDir = join(dir, ".cursor-session", "logs");
+  it("marks all-ok without done marker as idle when stale", async () => {
+    const logDir = join(dir, ".cursor-session", "logs-test");
     await writeFile(
       join(logDir, "paradius.ndjson"),
       `${JSON.stringify({
@@ -152,9 +152,9 @@ describe("listSessions", () => {
       })}\n`,
       "utf8",
     );
-    const { items } = await listSessions(dir, { status: "disrupted" });
+    const { items } = await listSessions(dir, { status: "idle" });
     const idle = items.find((i) => i.sessionId === "s_idle");
     assert.ok(idle);
-    assert.equal(idle.finalStatus, "disrupted");
+    assert.equal(idle.finalStatus, "idle");
   });
 });

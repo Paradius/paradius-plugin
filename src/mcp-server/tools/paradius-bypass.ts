@@ -1,25 +1,34 @@
 import { z } from "zod";
-import { clearBypass, readBypass, writeBypass } from "../../lib/bypass-state.js";
+import {
+  PENDING_NONCE_TTL_MS,
+  generateBypassNonce,
+  writePendingNonce,
+} from "../../lib/bypass-nonce.js";
+import { clearBypass, readBypass } from "../../lib/bypass-state.js";
 import { logParadius } from "../../lib/logger.js";
-import { resolveToolSessionId } from "../../lib/session-state.js";
+import { resolveToolSessionIdFromShards } from "../../lib/session-state.js";
 
 export const PARADIUS_BYPASS_TOOL = {
   name: "paradius_bypass",
   description:
     "Session-scoped bypass: temporarily disable Paradius orchestration hooks (dispatch gate, shell mutator, " +
     "Task tool, agent CLI) for direct assistant work. Does not disable secret-file protection. " +
-    "Actions: on (activate with TTL), off (deactivate), status.",
+    "Activation is two-step: (1) `action: on` returns `pending_consent` with a nonce and " +
+    "`confirmation_expires_at` (~2 min window). (2) The human operator calls `paradius_bypass_confirm` " +
+    "with that nonce and `granted: true` to activate (or `granted: false` to cancel). " +
+    "`action: off` clears an active bypass (always allowed). `action: status` reads state (always allowed).",
   inputSchema: {
     type: "object",
     properties: {
       action: {
         type: "string",
         enum: ["on", "off", "status"],
-        description: "on = activate bypass, off = clear, status = read state.",
+        description:
+          "on = request bypass (pending until confirm), off = clear, status = read state.",
       },
       ttl_minutes: {
         type: "number",
-        description: "TTL when action is on; default 15, max 60.",
+        description: "TTL when bypass is activated after confirm; default 15, max 60.",
       },
       reason: {
         type: "string",
@@ -44,7 +53,7 @@ const InputSchema = z.object({
   session_id: z.string().min(1).max(128).optional(),
 });
 
-function userMessageOn(
+export function buildBypassActivatedUserMessage(
   expiresAtMs: number,
   ttlMinutes: number,
   reason: string | undefined,
@@ -70,38 +79,43 @@ export async function handleParadiusBypass(
       return { status: "invalid_input", error: parsed.error.message };
     }
     const { action, reason } = parsed.data;
-    // Bug 18: when the client does not pass `session_id`, use the async tool
-    // resolver — it layers the active-session registry (written by the
-    // session-start hook) on top of the env var lookup, so the long-lived
-    // MCP server no longer attributes every call to the `unknown` sentinel.
-    const sessionId = await resolveToolSessionId(process.env, {
+    const sessionId = await resolveToolSessionIdFromShards(process.env, {
       ...(parsed.data.session_id !== undefined ? { explicitId: parsed.data.session_id } : {}),
     });
 
     if (action === "on") {
       const ttlMinutes = parsed.data.ttl_minutes ?? 15;
-      const ttlMs = ttlMinutes * 60_000;
       const now = Date.now();
-      const expiresAt = now + ttlMs;
-      await writeBypass(cwd, {
+      const nonce = generateBypassNonce();
+      const confirmationExpiresAt = now + PENDING_NONCE_TTL_MS;
+      await writePendingNonce(cwd, {
+        nonce,
         session_id: sessionId,
-        activated_at: now,
-        expires_at: expiresAt,
+        created_at: now,
+        confirmation_expires_at: confirmationExpiresAt,
+        ttl_minutes: ttlMinutes,
         reason,
       });
       await logParadius(cwd, {
-        event: "bypass_activated",
+        event: "bypass_consent_requested",
         session_id: sessionId,
-        ttl_ms: ttlMs,
+        ttl_minutes: ttlMinutes,
+        confirmation_ttl_ms: PENDING_NONCE_TTL_MS,
         reason: reason ?? null,
       });
       return {
-        status: "activated",
+        status: "pending_consent",
+        nonce,
         session_id: sessionId,
-        expires_at: expiresAt,
         ttl_minutes: ttlMinutes,
         reason: reason ?? null,
-        user_message: userMessageOn(expiresAt, ttlMinutes, reason),
+        confirmation_expires_at: confirmationExpiresAt,
+        user_message: [
+          "PARADIUS BYPASS: consent required.",
+          `Nonce: ${nonce} (use with paradius_bypass_confirm before it expires).`,
+          `Confirmation deadline (ms since epoch): ${confirmationExpiresAt}.`,
+          "Call paradius_bypass_confirm with { nonce, granted: true } after the human approves, or granted: false to cancel.",
+        ].join("\n"),
       };
     }
 

@@ -1,6 +1,6 @@
 import { failureOutput } from "../../dispatcher/dispatch-output.js";
 import type { DispatchInput, DispatchOutput } from "../../dispatcher/types.js";
-import { generateDispatchId, resolveSessionId } from "../../lib/session-state.js";
+import { generateDispatchId, resolveToolSessionIdFromShards } from "../../lib/session-state.js";
 import { runPluginUpdaterLifecycle } from "./index.js";
 
 export type PluginUpdaterLifecycleFn = (input: {
@@ -13,7 +13,7 @@ export async function dispatchPluginUpdater(
   _args: DispatchInput,
   deps: { pluginUpdaterLifecycle: PluginUpdaterLifecycleFn },
 ): Promise<DispatchOutput> {
-  const sessionId = resolveSessionId(process.env);
+  const sessionId = await resolveToolSessionIdFromShards(process.env);
   const dispatchId = generateDispatchId();
 
   try {

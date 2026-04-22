@@ -11,7 +11,7 @@ describe("hookStats", () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "paradius-hs-"));
-    const logDir = join(dir, ".cursor-session", "logs");
+    const logDir = join(dir, ".cursor-session", "logs-test");
     await mkdir(logDir, { recursive: true });
     const rows = [];
     for (let i = 0; i < 3; i += 1) {
@@ -59,7 +59,7 @@ describe("hookStats", () => {
   });
 
   it("filters by from", async () => {
-    const logDir = join(dir, ".cursor-session", "logs");
+    const logDir = join(dir, ".cursor-session", "logs-test");
     await writeFile(
       join(logDir, "paradius.ndjson"),
       `${JSON.stringify({

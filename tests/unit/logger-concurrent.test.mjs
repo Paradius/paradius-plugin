@@ -42,7 +42,7 @@ describe("logParadius concurrent append", () => {
     for (let w = 0; w < WORKERS; w++) jobs.push(runWorker(dir, w, LINES_PER_WORKER));
     await Promise.all(jobs);
 
-    const nd = join(dir, ".cursor-session", "logs", "paradius.ndjson");
+    const nd = join(dir, ".cursor-session", "logs-test", "paradius.ndjson");
     const raw = await readFile(nd, "utf8");
     const lines = raw.trim().split("\n");
     assert.equal(

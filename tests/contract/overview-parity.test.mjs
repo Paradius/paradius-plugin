@@ -9,13 +9,20 @@ const pluginRoot = resolve(fileURLToPath(new URL("../../", import.meta.url)));
 const overviewPath = resolve(pluginRoot, "assets/docs/paradius/OVERVIEW.md");
 
 test("OVERVIEW.md is up to date with code sources", async () => {
-  const on_disk = await readFile(overviewPath, "utf8");
-  const regenerated = await regenerateOverview(on_disk);
-  if (on_disk !== regenerated) {
-    const diffHint = firstDiffLine(on_disk, regenerated);
-    assert.fail(
-      `OVERVIEW.md drift detected. Run \`pnpm gen:overview\` and commit. First diff: ${diffHint}`,
-    );
+  const prevLogScope = process.env.PARADIUS_LOG_SCOPE;
+  Reflect.deleteProperty(process.env, "PARADIUS_LOG_SCOPE");
+  try {
+    const on_disk = await readFile(overviewPath, "utf8");
+    const regenerated = await regenerateOverview(on_disk);
+    if (on_disk !== regenerated) {
+      const diffHint = firstDiffLine(on_disk, regenerated);
+      assert.fail(
+        `OVERVIEW.md drift detected. Run \`pnpm gen:overview\` and commit. First diff: ${diffHint}`,
+      );
+    }
+  } finally {
+    if (prevLogScope === undefined) Reflect.deleteProperty(process.env, "PARADIUS_LOG_SCOPE");
+    else process.env.PARADIUS_LOG_SCOPE = prevLogScope;
   }
 });
 

@@ -20,7 +20,7 @@ describe("logParadius rotation recovery", () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "paradius-rot-recover-"));
-    logDir = join(dir, ".cursor-session", "logs");
+    logDir = join(dir, ".cursor-session", "logs-test");
     await mkdir(logDir, { recursive: true });
     prevMax = process.env.PARADIUS_TEST_NDJSON_MAX_BYTES;
   });
@@ -148,7 +148,7 @@ describe("diskSweep rotation .tmp backstop", () => {
 
   beforeEach(async () => {
     cwd = await mkdtemp(join(tmpdir(), "paradius-sweep-rot-"));
-    await mkdir(join(cwd, ".cursor-session", "logs"), { recursive: true });
+    await mkdir(join(cwd, ".cursor-session", "logs-test"), { recursive: true });
   });
 
   afterEach(async () => {
@@ -157,7 +157,7 @@ describe("diskSweep rotation .tmp backstop", () => {
 
   it("sweeps rotation-style .tmp older than 7d with no .gz sibling", async () => {
     const { diskSweep } = await import("../../dist/lib/disk-sweep.mjs");
-    const logDir = join(cwd, ".cursor-session", "logs");
+    const logDir = join(cwd, ".cursor-session", "logs-test");
     const old = join(logDir, `${NDJSON}.2024-01-01.tmp`);
     await writeFile(old, "ancient\n", "utf8");
     const oldTime = new Date(Date.now() - 10 * 24 * 60 * 60_000);
@@ -175,7 +175,7 @@ describe("diskSweep rotation .tmp backstop", () => {
 
   it("does NOT sweep rotation-style .tmp when .gz sibling exists, even if old", async () => {
     const { diskSweep } = await import("../../dist/lib/disk-sweep.mjs");
-    const logDir = join(cwd, ".cursor-session", "logs");
+    const logDir = join(cwd, ".cursor-session", "logs-test");
     const tmpFile = join(logDir, `${NDJSON}.2024-01-01.tmp`);
     const gzFile = join(logDir, `${NDJSON}.2024-01-01.gz`);
     await writeFile(tmpFile, "ancient\n", "utf8");

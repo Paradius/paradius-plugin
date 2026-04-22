@@ -17,8 +17,15 @@ In BYPASS MODE:
 - Security constraints (secret-file reads) remain active regardless of bypass.
 - When the TTL expires, the bypass file auto-clears and normal behavior resumes.
 
-To enter BYPASS MODE: call `paradius_bypass({action:"on", ttl_minutes:<1-60>, reason:"..."})`.
-To exit early: call `paradius_bypass({action:"off"})`.
-To check state: call `paradius_bypass({action:"status"})`.
+## Mandatory activation protocol
+
+1. Call `paradius_bypass` with `action: "on"`, optional `ttl_minutes` (1–60, default 15), and optional `reason`.
+2. If the response is `pending_consent`, read `nonce`, `session_id`, and `confirmation_expires_at` (~2 minute window).
+3. Stop and obtain explicit human approval to enter bypass (e.g. AskQuestion / operator confirmation in the product UI). Do not call the confirm tool until the human has decided.
+4. If the human approves, call `paradius_bypass_confirm` with `{ nonce, granted: true }` (and `session_id` when the MCP server cannot infer the session from env).
+5. If the human denies, call `paradius_bypass_confirm` with `{ nonce, granted: false }` so the pending request is discarded.
+6. After activation, exit early with `paradius_bypass({ action: "off" })` when finished, or wait for TTL expiry.
+
+To check state: `paradius_bypass({ action: "status" })`.
 
 Security exception: even in BYPASS MODE, hook `before-read-file-secrets` remains ON.

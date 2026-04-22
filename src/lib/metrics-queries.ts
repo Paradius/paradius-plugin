@@ -10,9 +10,12 @@ import { resolveRole } from "../config/roles/index.js";
 import type { DateWindow } from "../dashboard/query-window.js";
 import { dispatchCostUsd, inferModelKey, ticketLeverage, ticketSavings } from "./cost-calc.js";
 import { type CostConfig, modelPricesForCalc, readCostConfig } from "./cost-config.js";
+import { resolveParadiusNdjsonDir } from "./logger.js";
 import { MAX_NDJSON_LINE_BYTES, truncateNdjsonLine } from "./ndjson-truncate.js";
 
 export { MAX_NDJSON_LINE_BYTES };
+
+export type NdjsonLogMode = "follow-env" | "prod";
 
 export interface ParadiusNdjsonRow {
   ts?: string;
@@ -46,13 +49,12 @@ export function inTimeWindow(ms: number, w?: DateWindow): boolean {
   return ms >= w.fromMs && ms <= w.toMs;
 }
 
-function logsDir(cwd: string): string {
-  return join(cwd, ".cursor-session", "logs");
-}
-
 /** Sorted oldest → newest: gz by date in name, then current ndjson. */
-export async function listNdjsonSources(cwd: string): Promise<{ path: string; gzip: boolean }[]> {
-  const dir = logsDir(cwd);
+export async function listNdjsonSources(
+  cwd: string,
+  ndjsonLogMode: NdjsonLogMode = "follow-env",
+): Promise<{ path: string; gzip: boolean }[]> {
+  const dir = resolveParadiusNdjsonDir(cwd, ndjsonLogMode === "prod" ? "prod" : "follow-env");
   let gz: string[] = [];
   try {
     gz = (await readdir(dir))
@@ -118,9 +120,10 @@ async function* iterateNdjsonFile(
 /** All log rows in chronological order (oldest first). */
 export async function* iterateAllNdjson(
   cwd: string,
-  opts?: { dateWindow?: DateWindow },
+  opts?: { dateWindow?: DateWindow; ndjsonLogMode?: NdjsonLogMode },
 ): AsyncGenerator<ParadiusNdjsonRow, void, undefined> {
-  const sources = await listNdjsonSources(cwd);
+  const mode = opts?.ndjsonLogMode ?? "follow-env";
+  const sources = await listNdjsonSources(cwd, mode);
   for (const s of sources) {
     try {
       for await (const row of iterateNdjsonFile(s.path, s.gzip)) {
@@ -138,6 +141,7 @@ export async function* iterateAllNdjson(
 
 export interface SessionSummary {
   sessionId: string;
+  alias?: string;
   profile?: string;
   started?: string;
   lastTs?: string;
@@ -186,6 +190,18 @@ async function readBudgetPct(
   }
 }
 
+export async function readBudgetAlias(cwd: string, sessionId: string): Promise<string | undefined> {
+  try {
+    const raw = await readFile(getBudgetPath(cwd, sessionId), "utf8");
+    const j = JSON.parse(raw) as { active_plan?: { title?: unknown } };
+    const t = j.active_plan?.title;
+    if (typeof t === "string" && t.trim() !== "") return t.trim();
+  } catch {
+    /* missing or non-json */
+  }
+  return undefined;
+}
+
 function tierOf(row: ParadiusNdjsonRow): "coordinator" | "executor" | undefined {
   const t = row.tier;
   if (t === "coordinator" || t === "executor") return t;
@@ -195,6 +211,7 @@ function tierOf(row: ParadiusNdjsonRow): "coordinator" | "executor" | undefined 
 export async function buildSessionSummary(
   cwd: string,
   sessionId: string,
+  opts?: { ndjsonLogMode?: NdjsonLogMode },
 ): Promise<SessionSummary | null> {
   const summary: SessionSummary = {
     sessionId,
@@ -208,8 +225,11 @@ export async function buildSessionSummary(
     truncExec: 0,
     shellDenies: [],
   };
+  const nd: { ndjsonLogMode?: NdjsonLogMode } = {
+    ndjsonLogMode: opts?.ndjsonLogMode,
+  };
   let found = false;
-  for await (const row of iterateAllNdjson(cwd)) {
+  for await (const row of iterateAllNdjson(cwd, nd)) {
     if (row.sessionId !== sessionId) continue;
     found = true;
     const rts = rowTsString(row);
@@ -252,9 +272,12 @@ export async function buildSessionSummary(
   return summary;
 }
 
-export async function latestSessionId(cwd: string): Promise<string | null> {
+export async function latestSessionId(
+  cwd: string,
+  opts?: { ndjsonLogMode?: NdjsonLogMode },
+): Promise<string | null> {
   let last: string | null = null;
-  for await (const row of iterateAllNdjson(cwd)) {
+  for await (const row of iterateAllNdjson(cwd, { ndjsonLogMode: opts?.ndjsonLogMode })) {
     if (typeof row.sessionId === "string") last = row.sessionId;
   }
   return last;
@@ -267,10 +290,14 @@ export interface RoleUsage {
 }
 
 /** Top roles by dispatch count in the last `sessionLimit` distinct sessions (most recent first). */
-export async function topRoles(cwd: string, sessionLimit: number): Promise<RoleUsage[]> {
+export async function topRoles(
+  cwd: string,
+  sessionLimit: number,
+  opts?: { ndjsonLogMode?: NdjsonLogMode },
+): Promise<RoleUsage[]> {
   const sessionOrder: string[] = [];
   const seen = new Set<string>();
-  for await (const row of iterateAllNdjson(cwd)) {
+  for await (const row of iterateAllNdjson(cwd, { ndjsonLogMode: opts?.ndjsonLogMode })) {
     if (typeof row.sessionId !== "string") continue;
     if (!seen.has(row.sessionId)) {
       seen.add(row.sessionId);
@@ -279,7 +306,7 @@ export async function topRoles(cwd: string, sessionLimit: number): Promise<RoleU
   }
   const recent = new Set(sessionOrder.slice(-sessionLimit));
   const counts = new Map<string, { n: number; ok: number }>();
-  for await (const row of iterateAllNdjson(cwd)) {
+  for await (const row of iterateAllNdjson(cwd, { ndjsonLogMode: opts?.ndjsonLogMode })) {
     if (typeof row.sessionId !== "string" || !recent.has(row.sessionId)) continue;
     if (row.event === "mcp.dispatch.start") {
       const role = String(row.role ?? "unknown");
@@ -305,10 +332,14 @@ export interface HookDenyStat {
   warn: number;
 }
 
-export async function hookDenyStats(cwd: string, sessionLimit: number): Promise<HookDenyStat[]> {
+export async function hookDenyStats(
+  cwd: string,
+  sessionLimit: number,
+  opts?: { ndjsonLogMode?: NdjsonLogMode },
+): Promise<HookDenyStat[]> {
   const sessionOrder: string[] = [];
   const seen = new Set<string>();
-  for await (const row of iterateAllNdjson(cwd)) {
+  for await (const row of iterateAllNdjson(cwd, { ndjsonLogMode: opts?.ndjsonLogMode })) {
     if (typeof row.sessionId !== "string") continue;
     if (!seen.has(row.sessionId)) {
       seen.add(row.sessionId);
@@ -317,7 +348,7 @@ export async function hookDenyStats(cwd: string, sessionLimit: number): Promise<
   }
   const recent = new Set(sessionOrder.slice(-sessionLimit));
   const stats = new Map<string, { deny: number; warn: number }>();
-  for await (const row of iterateAllNdjson(cwd)) {
+  for await (const row of iterateAllNdjson(cwd, { ndjsonLogMode: opts?.ndjsonLogMode })) {
     if (typeof row.sessionId !== "string" || !recent.has(row.sessionId)) continue;
     if (typeof row.event !== "string" || !row.event.startsWith("hook.")) continue;
     const dec = row.decision;
@@ -351,10 +382,11 @@ export interface TruncationStat {
 export async function truncationByTier(
   cwd: string,
   sessionLimit: number,
+  opts?: { ndjsonLogMode?: NdjsonLogMode },
 ): Promise<TruncationStat[]> {
   const sessionOrder: string[] = [];
   const seen = new Set<string>();
-  for await (const row of iterateAllNdjson(cwd)) {
+  for await (const row of iterateAllNdjson(cwd, { ndjsonLogMode: opts?.ndjsonLogMode })) {
     if (typeof row.sessionId !== "string") continue;
     if (!seen.has(row.sessionId)) {
       seen.add(row.sessionId);
@@ -363,7 +395,7 @@ export async function truncationByTier(
   }
   const recent = new Set(sessionOrder.slice(-sessionLimit));
   const tiers = new Map<string, number>();
-  for await (const row of iterateAllNdjson(cwd)) {
+  for await (const row of iterateAllNdjson(cwd, { ndjsonLogMode: opts?.ndjsonLogMode })) {
     if (typeof row.sessionId !== "string" || !recent.has(row.sessionId)) continue;
     if (row.event !== "hook.afterMcpDispatch" && row.event !== "hook.after-mcp-dispatch") continue;
     if (row.decision !== "token-cap-warn") continue;
@@ -374,7 +406,11 @@ export async function truncationByTier(
 }
 
 /** Build parent map from mcp.dispatch.start/end in one pass. */
-export async function buildDispatchTree(cwd: string, rootId: string): Promise<DispatchNode | null> {
+export async function buildDispatchTree(
+  cwd: string,
+  rootId: string,
+  opts?: { ndjsonLogMode?: NdjsonLogMode },
+): Promise<DispatchNode | null> {
   const nodes = new Map<
     string,
     {
@@ -386,7 +422,7 @@ export async function buildDispatchTree(cwd: string, rootId: string): Promise<Di
       status: string;
     }
   >();
-  for await (const row of iterateAllNdjson(cwd)) {
+  for await (const row of iterateAllNdjson(cwd, { ndjsonLogMode: opts?.ndjsonLogMode })) {
     if (row.event === "mcp.dispatch.start" && row.dispatchId) {
       const id = String(row.dispatchId);
       nodes.set(id, {
@@ -485,6 +521,7 @@ function percentileMs(sorted: number[], p: number): number {
 
 export interface SessionListItem {
   sessionId: string;
+  alias?: string;
   profile?: string;
   started?: string;
   endedAt?: string;
@@ -492,7 +529,7 @@ export interface SessionListItem {
   dispatchCount: number;
   rolesUsed: string[];
   modelsUsed: string[];
-  finalStatus: "done" | "running" | "disrupted";
+  finalStatus: "done" | "running" | "idle" | "disrupted";
   totalTokensOut: number;
   hasPlan: boolean;
 }
@@ -502,10 +539,12 @@ export interface ListSessionsOpts {
   dateWindow?: DateWindow;
   from?: string;
   to?: string;
-  status?: "done" | "running" | "disrupted";
+  status?: "done" | "running" | "idle" | "disrupted";
   profile?: string;
   limit?: number;
   offset?: number;
+  /** Default log dir: follow `PARADIUS_LOG_SCOPE` (test=logs-test, else logs). */
+  ndjsonLogMode?: NdjsonLogMode;
 }
 
 interface SessionAgg {
@@ -517,19 +556,153 @@ interface SessionAgg {
   rolesUsed: Set<string>;
   modelsUsed: Set<string>;
   totalTokensOut: number;
+  /** Any `mcp.dispatch.end` with `status: "fail"`. */
   hasBadEndStatus: boolean;
+  /** `mcp.dispatch.end` with `status: "trunc" | "running"` (incomplete or truncated). */
+  hasDisruptedDispatch: boolean;
+  firstMcpStartTask?: string;
 }
 
-function computeSessionStatus(
-  agg: SessionAgg,
+export type SessionStatusInput = Pick<
+  SessionAgg,
+  "lastTs" | "hasBadEndStatus" | "hasDisruptedDispatch"
+>;
+
+export function computeSessionStatus(
+  agg: SessionStatusInput,
   hasDone: boolean,
   nowMs: number,
-): "done" | "running" | "disrupted" {
+): "done" | "running" | "idle" | "disrupted" {
   if (hasDone) return "done";
-  if (agg.hasBadEndStatus) return "disrupted";
   const last = agg.lastTs ? Date.parse(agg.lastTs) : Number.NaN;
-  if (!Number.isNaN(last) && nowMs - last < FIVE_MIN_MS) return "running";
-  return "disrupted";
+  const fresh = Number.isFinite(last) && nowMs - last < FIVE_MIN_MS;
+  if (agg.hasBadEndStatus) return "disrupted";
+  if (agg.hasDisruptedDispatch) {
+    return fresh ? "running" : "disrupted";
+  }
+  if (fresh) return "running";
+  return "idle";
+}
+
+export interface BreadcrumbEntry {
+  path: string;
+  dispatchId: string;
+  role: string;
+  ts: string;
+  subtaskId?: string;
+  decisions: string[];
+  bodyMd: string;
+}
+
+function parseBreadcrumbMarkdown(relPath: string, raw: string): BreadcrumbEntry {
+  const lines = raw.split(/\r?\n/);
+  const decisions: string[] = [];
+  const header = new Map<string, string>();
+  let i = 0;
+  for (; i < lines.length; i += 1) {
+    const line = lines[i] ?? "";
+    const mDec = /^decision:\s*(.+)$/.exec(line);
+    if (mDec) {
+      decisions.push(mDec[1].trim());
+      continue;
+    }
+    const m = /^([\w.]+):\s*(.*)$/.exec(line);
+    if (m) header.set(m[1], m[2]);
+    else if (line.trim() === "") break;
+  }
+  const bodyMd = lines.slice(i).join("\n").trim();
+  return {
+    path: relPath,
+    dispatchId: header.get("dispatchId") ?? "",
+    role: header.get("role") ?? "",
+    ts: header.get("ts") ?? "",
+    subtaskId: header.get("subtaskId"),
+    decisions,
+    bodyMd,
+  };
+}
+
+export function stripMarkdownishForAlias(s: string): string {
+  let t = s;
+  t = t.replace(/```[\s\S]*?```/g, " ");
+  t = t.replace(/`([^`]*)`/g, "$1");
+  t = t.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1");
+  t = t.replace(/^\s*#{1,6}\s*/gm, "");
+  t = t.replace(/[*_~]+/g, " ");
+  t = t.replace(/^\s*[-*+]\s+/gm, "");
+  t = t.replace(/\s+/g, " ");
+  return t.trim();
+}
+
+function formatBreadcrumbAliasFromEntry(b: BreadcrumbEntry): string | undefined {
+  const role = b.role?.trim() ?? "";
+  const body = stripMarkdownishForAlias(b.bodyMd);
+  const frag = body.slice(0, 60).trim();
+  if (role && frag) return `${role} ${frag}`.replace(/\s+/g, " ").trim();
+  if (role) return role;
+  if (frag) return frag;
+  return undefined;
+}
+
+async function readFirstBreadcrumbEntry(
+  cwd: string,
+  sessionId: string,
+): Promise<BreadcrumbEntry | null> {
+  const crumbsDir = join(cwd, ".cursor-session", sessionId, "breadcrumbs");
+  try {
+    const names = (await readdir(crumbsDir)).filter((f) => f.endsWith(".md")).sort();
+    if (names.length === 0) return null;
+    const n0 = names[0];
+    if (n0 === undefined) return null;
+    const raw = await readFile(join(crumbsDir, n0), "utf8");
+    return parseBreadcrumbMarkdown(n0, raw);
+  } catch {
+    return null;
+  }
+}
+
+async function firstMcpStartTaskForSession(
+  cwd: string,
+  sessionId: string,
+  opts?: { ndjsonLogMode?: NdjsonLogMode },
+): Promise<string | undefined> {
+  for await (const row of iterateAllNdjson(cwd, { ndjsonLogMode: opts?.ndjsonLogMode })) {
+    if (row.sessionId !== sessionId) continue;
+    if (row.event === "mcp.dispatch.start" && typeof row.task === "string" && row.task.length > 0) {
+      return row.task;
+    }
+  }
+  return undefined;
+}
+
+export async function resolveSessionDisplayAlias(
+  cwd: string,
+  sessionId: string,
+  opts: {
+    firstMcpStartTask?: string;
+    breadcrumbsPreloaded?: BreadcrumbEntry[];
+  } = {},
+): Promise<string | undefined> {
+  const fromBudget = await readBudgetAlias(cwd, sessionId);
+  if (fromBudget) return fromBudget;
+  if (opts.breadcrumbsPreloaded && opts.breadcrumbsPreloaded.length > 0) {
+    const c0 = opts.breadcrumbsPreloaded[0];
+    if (c0) {
+      const fromCrumb = formatBreadcrumbAliasFromEntry(c0);
+      if (fromCrumb) return fromCrumb;
+    }
+  } else {
+    const b = await readFirstBreadcrumbEntry(cwd, sessionId);
+    if (b) {
+      const fromCrumb = formatBreadcrumbAliasFromEntry(b);
+      if (fromCrumb) return fromCrumb;
+    }
+  }
+  if (opts.firstMcpStartTask) {
+    const t = opts.firstMcpStartTask.trim();
+    if (t) return t.slice(0, 60);
+  }
+  return undefined;
 }
 
 export async function listSessions(
@@ -538,7 +711,7 @@ export async function listSessions(
 ): Promise<{ items: SessionListItem[]; total: number }> {
   const nowMs = Date.now();
   const aggs = new Map<string, SessionAgg>();
-  for await (const row of iterateAllNdjson(cwd)) {
+  for await (const row of iterateAllNdjson(cwd, { ndjsonLogMode: opts?.ndjsonLogMode })) {
     const sid = typeof row.sessionId === "string" ? row.sessionId : null;
     if (!sid) continue;
     let a = aggs.get(sid);
@@ -550,6 +723,7 @@ export async function listSessions(
         modelsUsed: new Set(),
         totalTokensOut: 0,
         hasBadEndStatus: false,
+        hasDisruptedDispatch: false,
       };
       aggs.set(sid, a);
     }
@@ -564,11 +738,15 @@ export async function listSessions(
       if (!a.started) a.started = ts;
       a.rolesUsed.add(String(row.role ?? "unknown"));
       if (row.model != null) a.modelsUsed.add(String(row.model));
+      if (a.firstMcpStartTask == null && typeof row.task === "string" && row.task.length > 0) {
+        a.firstMcpStartTask = row.task;
+      }
     }
     if (row.event === "mcp.dispatch.end") {
       a.totalTokensOut += Number(row.tokensOut ?? 0);
       const st = String(row.status ?? "");
-      if (st === "fail" || st === "trunc" || st === "running") a.hasBadEndStatus = true;
+      if (st === "fail") a.hasBadEndStatus = true;
+      if (st === "trunc" || st === "running") a.hasDisruptedDispatch = true;
     }
   }
 
@@ -607,59 +785,35 @@ export async function listSessions(
   const total = itemsPre.length;
   const limit = opts?.limit ?? 50;
   const offset = opts?.offset ?? 0;
-  const items = itemsPre.slice(offset, offset + limit);
+  const sliced = itemsPre.slice(offset, offset + limit);
+  const items: SessionListItem[] = await Promise.all(
+    sliced.map(async (row) => {
+      const taskHint = aggs.get(row.sessionId)?.firstMcpStartTask;
+      const alias = await resolveSessionDisplayAlias(cwd, row.sessionId, {
+        firstMcpStartTask: taskHint,
+      });
+      return { ...row, alias };
+    }),
+  );
   return { items, total };
-}
-
-export interface BreadcrumbEntry {
-  path: string;
-  dispatchId: string;
-  role: string;
-  ts: string;
-  subtaskId?: string;
-  decisions: string[];
-  bodyMd: string;
 }
 
 export interface SessionDetail {
   summary: SessionSummary;
-  status: "done" | "running" | "disrupted";
+  status: "done" | "running" | "idle" | "disrupted";
   tree: DispatchNode[];
   breadcrumbs: BreadcrumbEntry[];
   plan?: { path: string; content: string; activePlan?: unknown };
   budget?: unknown;
 }
 
-function parseBreadcrumbMarkdown(relPath: string, raw: string): BreadcrumbEntry {
-  const lines = raw.split(/\r?\n/);
-  const decisions: string[] = [];
-  const header = new Map<string, string>();
-  let i = 0;
-  for (; i < lines.length; i += 1) {
-    const line = lines[i] ?? "";
-    const mDec = /^decision:\s*(.+)$/.exec(line);
-    if (mDec) {
-      decisions.push(mDec[1].trim());
-      continue;
-    }
-    const m = /^([\w.]+):\s*(.*)$/.exec(line);
-    if (m) header.set(m[1], m[2]);
-    else if (line.trim() === "") break;
-  }
-  const bodyMd = lines.slice(i).join("\n").trim();
-  return {
-    path: relPath,
-    dispatchId: header.get("dispatchId") ?? "",
-    role: header.get("role") ?? "",
-    ts: header.get("ts") ?? "",
-    subtaskId: header.get("subtaskId"),
-    decisions,
-    bodyMd,
-  };
-}
-
-export async function sessionDetail(cwd: string, sessionId: string): Promise<SessionDetail | null> {
-  const summary = await buildSessionSummary(cwd, sessionId);
+export async function sessionDetail(
+  cwd: string,
+  sessionId: string,
+  detailOpts?: { ndjsonLogMode?: NdjsonLogMode },
+): Promise<SessionDetail | null> {
+  const nd: { ndjsonLogMode?: NdjsonLogMode } = { ndjsonLogMode: detailOpts?.ndjsonLogMode };
+  const summary = await buildSessionSummary(cwd, sessionId, nd);
   if (!summary) return null;
   const hasDone = await sessionHasDoneMarker(cwd, sessionId);
   const agg: SessionAgg = {
@@ -669,15 +823,17 @@ export async function sessionDetail(cwd: string, sessionId: string): Promise<Ses
     modelsUsed: new Set(),
     totalTokensOut: summary.tokensOut,
     hasBadEndStatus: false,
+    hasDisruptedDispatch: false,
     lastTs: summary.lastTs,
     started: summary.started,
     profile: summary.profile,
   };
-  for await (const row of iterateAllNdjson(cwd)) {
+  for await (const row of iterateAllNdjson(cwd, nd)) {
     if (row.sessionId !== sessionId) continue;
     if (row.event === "mcp.dispatch.end") {
       const st = String(row.status ?? "");
-      if (st === "fail" || st === "trunc" || st === "running") agg.hasBadEndStatus = true;
+      if (st === "fail") agg.hasBadEndStatus = true;
+      if (st === "trunc" || st === "running") agg.hasDisruptedDispatch = true;
     }
     if (row.event === "mcp.dispatch.start" && row.model != null) {
       agg.modelsUsed.add(String(row.model));
@@ -686,7 +842,7 @@ export async function sessionDetail(cwd: string, sessionId: string): Promise<Ses
   const status = computeSessionStatus(agg, hasDone, Date.now());
 
   const rootIds = new Set<string>();
-  for await (const row of iterateAllNdjson(cwd)) {
+  for await (const row of iterateAllNdjson(cwd, nd)) {
     if (row.sessionId !== sessionId) continue;
     if (row.event === "mcp.dispatch.start" && row.dispatchId) {
       const id = String(row.dispatchId);
@@ -695,7 +851,7 @@ export async function sessionDetail(cwd: string, sessionId: string): Promise<Ses
   }
   const tree: DispatchNode[] = [];
   for (const rid of rootIds) {
-    const t = await buildDispatchTree(cwd, rid);
+    const t = await buildDispatchTree(cwd, rid, nd);
     if (t) tree.push(t);
   }
 
@@ -737,6 +893,13 @@ export async function sessionDetail(cwd: string, sessionId: string): Promise<Ses
     else plan = { path: planPath, content: "", activePlan };
   }
 
+  const tFirst = await firstMcpStartTaskForSession(cwd, sessionId, nd);
+  const displayAlias = await resolveSessionDisplayAlias(cwd, sessionId, {
+    breadcrumbsPreloaded: breadcrumbs,
+    firstMcpStartTask: tFirst,
+  });
+  if (displayAlias) summary.alias = displayAlias;
+
   return { summary, status, tree, breadcrumbs, plan, budget };
 }
 
@@ -755,7 +918,7 @@ export interface RoleStats {
 
 export async function rolesStats(
   cwd: string,
-  opts?: { from?: string; to?: string; dateWindow?: DateWindow },
+  opts?: { from?: string; to?: string; dateWindow?: DateWindow; ndjsonLogMode?: NdjsonLogMode },
 ): Promise<RoleStats[]> {
   const starts = new Map<string, { role: string; model?: string; ts: string }>();
   type EndAgg = {
@@ -768,7 +931,7 @@ export async function rolesStats(
     totalTokensOut: number;
   };
   const byRole = new Map<string, EndAgg>();
-  for await (const row of iterateAllNdjson(cwd)) {
+  for await (const row of iterateAllNdjson(cwd, { ndjsonLogMode: opts?.ndjsonLogMode })) {
     if (row.event === "mcp.dispatch.start" && row.dispatchId) {
       starts.set(String(row.dispatchId), {
         role: String(row.role ?? "unknown"),
@@ -845,14 +1008,20 @@ export interface HookStat {
 
 export async function hookStats(
   cwd: string,
-  opts?: { from?: string; to?: string; sampleLimit?: number; dateWindow?: DateWindow },
+  opts?: {
+    from?: string;
+    to?: string;
+    sampleLimit?: number;
+    dateWindow?: DateWindow;
+    ndjsonLogMode?: NdjsonLogMode;
+  },
 ): Promise<HookStat[]> {
   const sampleLimit = opts?.sampleLimit ?? 5;
   const keyTo = new Map<
     string,
     { hook: string; decision: string; count: number; samples: HookStat["samples"] }
   >();
-  for await (const row of iterateAllNdjson(cwd)) {
+  for await (const row of iterateAllNdjson(cwd, { ndjsonLogMode: opts?.ndjsonLogMode })) {
     const ev = String(row.event ?? "");
     if (!ev.startsWith("hook.")) continue;
     if (row.decision == null || row.decision === "") continue;
@@ -892,12 +1061,18 @@ export interface TruncationItem {
 
 export async function truncations(
   cwd: string,
-  opts?: { from?: string; to?: string; limit?: number; dateWindow?: DateWindow },
+  opts?: {
+    from?: string;
+    to?: string;
+    limit?: number;
+    dateWindow?: DateWindow;
+    ndjsonLogMode?: NdjsonLogMode;
+  },
 ): Promise<TruncationItem[]> {
   const limit = opts?.limit ?? 100;
   const starts = new Map<string, { role: string; tier?: string; sessionId?: string }>();
   const items: TruncationItem[] = [];
-  for await (const row of iterateAllNdjson(cwd)) {
+  for await (const row of iterateAllNdjson(cwd, { ndjsonLogMode: opts?.ndjsonLogMode })) {
     if (row.event === "mcp.dispatch.start" && row.dispatchId) {
       starts.set(String(row.dispatchId), {
         role: String(row.role ?? "unknown"),
@@ -941,7 +1116,7 @@ export interface OverviewKpis {
 
 export async function overviewKpis(
   cwd: string,
-  opts?: { dateWindow?: DateWindow },
+  opts?: { dateWindow?: DateWindow; ndjsonLogMode?: NdjsonLogMode },
 ): Promise<OverviewKpis> {
   const todayUtc = new Date().toISOString().slice(0, 10);
   const sessions = new Set<string>();
@@ -956,7 +1131,7 @@ export async function overviewKpis(
   let earliestLogMs = Number.POSITIVE_INFINITY;
 
   const w = opts?.dateWindow;
-  for await (const row of iterateAllNdjson(cwd)) {
+  for await (const row of iterateAllNdjson(cwd, { ndjsonLogMode: opts?.ndjsonLogMode })) {
     const ms = rowTimeMs(row);
     if (Number.isFinite(ms)) earliestLogMs = Math.min(earliestLogMs, ms);
     if (w && !inTimeWindow(ms, w)) continue;

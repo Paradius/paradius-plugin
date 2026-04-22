@@ -11,7 +11,7 @@ describe("sessionDetail", () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "paradius-sd-"));
-    const logDir = join(dir, ".cursor-session", "logs");
+    const logDir = join(dir, ".cursor-session", "logs-test");
     const sessDir = join(dir, ".cursor-session", "sess1");
     const crumbs = join(sessDir, "breadcrumbs");
     await mkdir(logDir, { recursive: true });

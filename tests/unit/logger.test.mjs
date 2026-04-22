@@ -21,7 +21,7 @@ describe("logParadius", () => {
     for (let i = 0; i < 100; i++) {
       await logParadius(dir, { event: "test.append", i });
     }
-    const p = join(dir, ".cursor-session", "logs", "paradius.ndjson");
+    const p = join(dir, ".cursor-session", "logs-test", "paradius.ndjson");
     const raw = await readFile(p, "utf8");
     const lines = raw.trim().split("\n");
     assert.equal(lines.length, 100);

@@ -4,7 +4,9 @@ import type { RoleConfig } from "../config/roles/schema.js";
 import { resolveRoleModelId } from "../config/workspace/models.js";
 import { type BreadcrumbInput, writeBreadcrumb } from "../lib/breadcrumb.js";
 import { applyDispatchTerminal } from "../lib/dispatch-terminal.js";
+import { extractBreadcrumbSections } from "../lib/extract-breadcrumb-sections.js";
 import { type Logger, logParadius } from "../lib/logger.js";
+import { dispatchHeartbeatDir, writeDispatchHeartbeat } from "./dispatch-heartbeat.js";
 import { failureOutput } from "./dispatch-output.js";
 import { buildCliFailure } from "./enrich-failure.js";
 import { createStreamAccumulator } from "./events.js";
@@ -12,7 +14,7 @@ import { logDecisionsParseFailed } from "./extract-plan-telemetry.js";
 import { parseDecisionsFromAssistantText, tryParsePlanFromAssistantText } from "./extract-plan.js";
 import type { Enforcement } from "./permissions.js";
 import { type PrintClient, PrintRemoteError } from "./print-client.js";
-import type { PrintStreamEvent } from "./print-types.js";
+import { type PrintStreamEvent, toolCallKind } from "./print-types.js";
 import type { DispatchOutput } from "./types.js";
 
 function deferredTimeout(ms: number): { promise: Promise<"timeout">; cancel: () => void } {
@@ -54,6 +56,8 @@ export interface RunPrintSessionFlowOpts {
   parentDispatchId?: string;
   timeoutMs: number;
   taskAbbrev: string;
+  /** Full dispatch task text (breadcrumb `task_full`, truncated in writer). */
+  taskFull?: string;
   cwd: string;
   sessionId: string;
   /** When set, updates `active_plan.subtasks[id]` after the dispatch completes. */
@@ -81,6 +85,7 @@ export async function runPrintSessionFlow(opts: RunPrintSessionFlowOpts): Promis
     parentDispatchId,
     timeoutMs,
     taskAbbrev,
+    taskFull,
     cwd,
     sessionId,
     subtaskId,
@@ -95,13 +100,49 @@ export async function runPrintSessionFlow(opts: RunPrintSessionFlowOpts): Promis
   const timeout = deferredTimeout(timeoutMs);
   const cancelGate = deferredCancel();
   let reservationSettled = false;
+  let hbInterval: ReturnType<typeof setInterval> | undefined;
+  let milestoneInterval: ReturnType<typeof setInterval> | undefined;
   try {
+    const hbDir = dispatchHeartbeatDir(sDir, dispatchId);
+    let lastTool: string | null = null;
+    let lastSnippet = "";
     const { accumulator, handleEvent } = createStreamAccumulator({
       readonly: enforcement.readonly,
     });
+    let hbWriteChain: Promise<void> = Promise.resolve();
+    const enqueueHeartbeat = (): void => {
+      hbWriteChain = hbWriteChain
+        .then(() =>
+          writeDispatchHeartbeat(hbDir, {
+            dispatch_id: dispatchId,
+            role: roleName,
+            elapsed_ms: Date.now() - startedAt,
+            tool_calls_so_far: accumulator.toolCalls,
+            last_tool: lastTool,
+            last_snippet: lastSnippet,
+            updated_at: new Date().toISOString(),
+          }),
+        )
+        .catch(() => {});
+    };
+    hbInterval = setInterval(() => {
+      enqueueHeartbeat();
+    }, 30_000);
+    milestoneInterval = setInterval(() => {
+      const elapsedSec = Math.floor((Date.now() - startedAt) / 1000);
+      process.stderr.write(
+        `[paradius] dispatch ${dispatchId} role=${roleName} elapsed=${elapsedSec}s tools=${accumulator.toolCalls}\n`,
+      );
+    }, 60_000);
     let cancelledByUs = false;
     const onEvt = (evt: PrintStreamEvent) => {
-      if (handleEvent(evt).cancelRequested && !cancelledByUs) {
+      lastSnippet = JSON.stringify(evt);
+      if (evt.type === "tool_call" && evt.subtype === "started") {
+        lastTool = toolCallKind(evt);
+      }
+      const { cancelRequested } = handleEvent(evt);
+      enqueueHeartbeat();
+      if (cancelRequested && !cancelledByUs) {
         cancelledByUs = true;
         cancelGate.trigger();
         client.kill();
@@ -240,6 +281,31 @@ export async function runPrintSessionFlow(opts: RunPrintSessionFlowOpts): Promis
       });
     }
     const parsedPlan = tryParsePlanFromAssistantText(accumulator.text);
+    let breadcrumbExtra: Pick<
+      BreadcrumbInput,
+      "outcome" | "findings" | "filesModified" | "testStatus" | "followUps"
+    > = {};
+    try {
+      const outcome: "ok" | "partial" = stopReason === "success" ? "ok" : "partial";
+      const sections = extractBreadcrumbSections(accumulator.text);
+      breadcrumbExtra = {
+        outcome,
+        ...(sections.findings !== undefined && sections.findings.length > 0
+          ? { findings: sections.findings }
+          : {}),
+        ...(sections.filesChanged !== undefined && sections.filesChanged.length > 0
+          ? { filesModified: sections.filesChanged }
+          : {}),
+        ...(sections.testStatus !== undefined && sections.testStatus.trim().length > 0
+          ? { testStatus: sections.testStatus.trim() }
+          : {}),
+        ...(sections.followUps !== undefined && sections.followUps.length > 0
+          ? { followUps: sections.followUps }
+          : {}),
+      };
+    } catch {
+      breadcrumbExtra = {};
+    }
     const writeBc = writeBreadcrumbFn ?? writeBreadcrumb;
     const breadcrumb_path = await writeBc({
       sessionDir: sDir,
@@ -253,6 +319,8 @@ export async function runPrintSessionFlow(opts: RunPrintSessionFlowOpts): Promis
       toolCalls: accumulator.toolCalls,
       stopReason,
       ...(subtaskId ? { subtaskId } : {}),
+      ...(typeof taskFull === "string" && taskFull.length > 0 ? { taskFull } : {}),
+      ...breadcrumbExtra,
       ...(parsedDecisions ? { decisions: parsedDecisions } : {}),
     });
     const endedAt = new Date().toISOString();
@@ -301,6 +369,8 @@ export async function runPrintSessionFlow(opts: RunPrintSessionFlowOpts): Promis
       ...(parsedDecisions ? { decisions: parsedDecisions } : {}),
     };
   } finally {
+    if (hbInterval !== undefined) clearInterval(hbInterval);
+    if (milestoneInterval !== undefined) clearInterval(milestoneInterval);
     timeout.cancel();
     client.kill();
     if (!reservationSettled) {

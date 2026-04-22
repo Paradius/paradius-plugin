@@ -74,7 +74,7 @@ function loadDashboardHtml(): string {
 export interface ParsedQueryOpts {
   from?: string;
   to?: string;
-  status?: "done" | "running" | "disrupted";
+  status?: "done" | "running" | "idle" | "disrupted";
   profile?: string;
   limit?: number;
   offset?: number;
@@ -106,7 +106,7 @@ export function parseQueryOpts(search: string): ParsedQueryOpts | { error: strin
   }
   const status = q.get("status");
   if (status != null && status !== "") {
-    if (status !== "done" && status !== "running" && status !== "disrupted") {
+    if (status !== "done" && status !== "running" && status !== "idle" && status !== "disrupted") {
       return { error: "invalid status" };
     }
     out.status = status;
@@ -254,7 +254,7 @@ export async function createDashboardServer(opts: {
         }
 
         if (pathname === "/api/overview") {
-          const data = await overviewKpis(cwd, { dateWindow: dw });
+          const data = await overviewKpis(cwd, { dateWindow: dw, ndjsonLogMode: "prod" });
           json(res, 200, {
             workspace: cwd,
             ...data,
@@ -268,7 +268,11 @@ export async function createDashboardServer(opts: {
             json(res, 400, { error: { code: "BAD_QUERY", message: parsed.error } });
             return;
           }
-          const data = await listSessions(cwd, { ...parsed, dateWindow: dw });
+          const data = await listSessions(cwd, {
+            ...parsed,
+            dateWindow: dw,
+            ndjsonLogMode: "prod",
+          });
           json(res, 200, data);
           return;
         }
@@ -286,7 +290,7 @@ export async function createDashboardServer(opts: {
             json(res, 400, { error: { code: "INVALID_SESSION_ID", message: "invalid id" } });
             return;
           }
-          const detail = await sessionDetail(cwd, id);
+          const detail = await sessionDetail(cwd, id, { ndjsonLogMode: "prod" });
           if (!detail) {
             json(res, 404, { error: { code: "NOT_FOUND", message: "session not found" } });
             return;
@@ -306,7 +310,13 @@ export async function createDashboardServer(opts: {
             return;
           }
           const { from, to, ...rest } = parsed;
-          const data = await rolesStats(cwd, { ...rest, from, to, dateWindow: dw });
+          const data = await rolesStats(cwd, {
+            ...rest,
+            from,
+            to,
+            dateWindow: dw,
+            ndjsonLogMode: "prod",
+          });
           json(res, 200, data);
           return;
         }
@@ -318,7 +328,13 @@ export async function createDashboardServer(opts: {
             return;
           }
           const { from, to, sampleLimit } = parsed;
-          const data = await hookStats(cwd, { from, to, sampleLimit, dateWindow: dw });
+          const data = await hookStats(cwd, {
+            from,
+            to,
+            sampleLimit,
+            dateWindow: dw,
+            ndjsonLogMode: "prod",
+          });
           json(res, 200, data);
           return;
         }
@@ -330,7 +346,13 @@ export async function createDashboardServer(opts: {
             return;
           }
           const { from, to, limit } = parsed;
-          const data = await truncations(cwd, { from, to, limit, dateWindow: dw });
+          const data = await truncations(cwd, {
+            from,
+            to,
+            limit,
+            dateWindow: dw,
+            ndjsonLogMode: "prod",
+          });
           json(res, 200, data);
           return;
         }

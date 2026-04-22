@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { access, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { readActiveSessionId } from "./active-session-registry.js";
+import {
+  readActiveSessionId,
+  resolveMostRecentActiveSessionId,
+} from "./active-session-registry.js";
 import { isProcessAlive } from "./file-lock-payload.js";
 import { InvalidSessionIdError, assertSessionId, isValidSessionId } from "./session-id.js";
 
@@ -67,11 +70,36 @@ export function resolveSessionId(
  * env is frozen at boot, so `PARADIUS_SESSION_ID` is never populated per-chat;
  * the registry is written by `session-start` each time a chat opens (Bug 18).
  *
- * Hook subprocesses must keep using the synchronous {@link resolveSessionId}
- * — they get `PARADIUS_SESSION_ID` from env directly and have no reason to
- * touch the filesystem again.
+ * Client-side hooks use {@link resolveToolSessionId} with the workspace cwd
+ * from the hook payload so the sharded registry matches the open folder.
+ * MCP long-lived tools without a reliable workspace cwd use
+ * {@link resolveToolSessionIdFromShards} instead of passing `process.cwd()`.
+ *
+ * @param cwdForRegistry When set, reads the sharded or global registry for that
+ *   path before falling back to {@link UNKNOWN_SESSION_ID}.
  */
 export async function resolveToolSessionId(
+  env: NodeJS.ProcessEnv = process.env,
+  opts: ResolveSessionIdOptions = {},
+  cwdForRegistry?: string,
+): Promise<string> {
+  const { explicitId } = opts;
+  if (explicitId !== undefined) {
+    if (!isValidSessionId(explicitId)) throw new InvalidSessionIdError(explicitId);
+    return explicitId;
+  }
+  const raw = env.PARADIUS_SESSION_ID?.trim();
+  if (raw && isValidSessionId(raw)) return raw;
+  const fromRegistry = await readActiveSessionId(cwdForRegistry);
+  if (fromRegistry && isValidSessionId(fromRegistry)) return fromRegistry;
+  return UNKNOWN_SESSION_ID;
+}
+
+/**
+ * MCP tool resolver when no workspace cwd is available: uses env, then the most
+ * recently activated sharded registry row (concurrent workspaces: most recent wins).
+ */
+export async function resolveToolSessionIdFromShards(
   env: NodeJS.ProcessEnv = process.env,
   opts: ResolveSessionIdOptions = {},
 ): Promise<string> {
@@ -82,8 +110,8 @@ export async function resolveToolSessionId(
   }
   const raw = env.PARADIUS_SESSION_ID?.trim();
   if (raw && isValidSessionId(raw)) return raw;
-  const fromRegistry = await readActiveSessionId();
-  if (fromRegistry && isValidSessionId(fromRegistry)) return fromRegistry;
+  const fromShards = await resolveMostRecentActiveSessionId();
+  if (fromShards && isValidSessionId(fromShards)) return fromShards;
   return UNKNOWN_SESSION_ID;
 }
 

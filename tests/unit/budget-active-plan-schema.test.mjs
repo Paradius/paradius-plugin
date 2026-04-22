@@ -71,4 +71,14 @@ describe("BudgetStateSchema active_plan extension", () => {
     assert.throws(() => ActivePlanSchema.parse({ planner_dispatch_id: "d1" }));
     assert.throws(() => ActivePlanSchema.parse({ path: "p" }));
   });
+
+  it("ActivePlanSchema accepts optional plan title for session display alias", () => {
+    const p = ActivePlanSchema.parse({
+      path: "a/plan.md",
+      planner_dispatch_id: "d1",
+      subtasks: [],
+      title: "Refactor session recovery",
+    });
+    assert.equal(p.title, "Refactor session recovery");
+  });
 });

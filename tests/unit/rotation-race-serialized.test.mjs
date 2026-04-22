@@ -24,14 +24,14 @@ async function countNdjsonLines(logDir) {
 
 test("concurrent appenders + rotate lose zero lines", async () => {
   const cwd = join(tmpdir(), `pdx-rot-${Date.now()}`);
-  await mkdir(join(cwd, ".cursor-session/logs"), { recursive: true });
+  await mkdir(join(cwd, ".cursor-session/logs-test"), { recursive: true });
   const N = 50;
   const writers = Array.from({ length: N }, (_, i) =>
     logParadius(cwd, { event: `e${String(i)}`, seq: i }),
   );
   const r = __triggerRotateForTest(cwd);
   await Promise.all([...writers, r]);
-  const total = await countNdjsonLines(join(cwd, ".cursor-session/logs"));
+  const total = await countNdjsonLines(join(cwd, ".cursor-session/logs-test"));
   assert.equal(
     total,
     N,

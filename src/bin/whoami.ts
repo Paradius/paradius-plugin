@@ -98,7 +98,7 @@ async function resolveIdeEmail(): Promise<IdeEmailResolution> {
     // swallow: registry fallback next
   }
   try {
-    const row = await readActiveSession();
+    const row = await readActiveSession(process.cwd());
     if (row?.ide_email) return { email: row.ide_email, source: "active-session-registry" };
   } catch {
     // swallow: env fallback next

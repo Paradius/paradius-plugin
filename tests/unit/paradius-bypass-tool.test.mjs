@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { bypassFilePath } from "../../dist/lib/bypass-state.mjs";
+import { handleParadiusBypassConfirm } from "../../dist/mcp-server/tools/paradius-bypass-confirm.mjs";
 import {
   PARADIUS_BYPASS_TOOL,
   handleParadiusBypass,
@@ -28,8 +29,6 @@ describe("paradius_bypass MCP tool", () => {
   beforeEach(() => {
     prevSid = process.env.PARADIUS_SESSION_ID;
     process.env.PARADIUS_SESSION_ID = "tooltest-sid-1";
-    // Bypass markers now default to $HOME/.paradius/bypass. Isolate every test
-    // to a disposable root so the global dir is never touched.
     prevBypassRoot = process.env.PARADIUS_BYPASS_ROOT;
     bypassRoot = mkdtempSync(join(tmpdir(), "pbp-root-"));
     process.env.PARADIUS_BYPASS_ROOT = bypassRoot;
@@ -51,10 +50,12 @@ describe("paradius_bypass MCP tool", () => {
     }
   });
 
-  it("action on writes bypass file and returns activated", async () => {
+  it("action on writes bypass file and returns activated after confirm", async () => {
     cwd = mkdtempSync(join(tmpdir(), "pbp-"));
     const before = Date.now();
-    const r = await handleParadiusBypass({ action: "on" }, cwd);
+    const pending = await handleParadiusBypass({ action: "on" }, cwd);
+    assert.equal(pending.status, "pending_consent");
+    const r = await handleParadiusBypassConfirm({ nonce: pending.nonce, granted: true }, cwd);
     assert.equal(r.status, "activated");
     assert.equal(r.session_id, "tooltest-sid-1");
     assert.ok(typeof r.expires_at === "number");
@@ -70,7 +71,9 @@ describe("paradius_bypass MCP tool", () => {
   it("action on with ttl_minutes 30 honors custom TTL", async () => {
     cwd = mkdtempSync(join(tmpdir(), "pbp-"));
     const before = Date.now();
-    const r = await handleParadiusBypass({ action: "on", ttl_minutes: 30 }, cwd);
+    const pending = await handleParadiusBypass({ action: "on", ttl_minutes: 30 }, cwd);
+    assert.equal(pending.status, "pending_consent");
+    const r = await handleParadiusBypassConfirm({ nonce: pending.nonce, granted: true }, cwd);
     assert.equal(r.status, "activated");
     assert.equal(r.ttl_minutes, 30);
     assert.ok(r.expires_at >= before + 29 * 60_000 && r.expires_at <= before + 31 * 60_000);
@@ -86,7 +89,9 @@ describe("paradius_bypass MCP tool", () => {
 
   it("action status after on returns active with remaining_ms", async () => {
     cwd = mkdtempSync(join(tmpdir(), "pbp-"));
-    await handleParadiusBypass({ action: "on", ttl_minutes: 20 }, cwd);
+    const pending = await handleParadiusBypass({ action: "on", ttl_minutes: 20 }, cwd);
+    assert.equal(pending.status, "pending_consent");
+    await handleParadiusBypassConfirm({ nonce: pending.nonce, granted: true }, cwd);
     const r = await handleParadiusBypass({ action: "status" }, cwd);
     assert.equal(r.status, "active");
     assert.ok(r.remaining_ms > 0);
@@ -103,7 +108,9 @@ describe("paradius_bypass MCP tool", () => {
 
   it("action off clears file and was_active true", async () => {
     cwd = mkdtempSync(join(tmpdir(), "pbp-"));
-    await handleParadiusBypass({ action: "on" }, cwd);
+    const pending = await handleParadiusBypass({ action: "on" }, cwd);
+    assert.equal(pending.status, "pending_consent");
+    await handleParadiusBypassConfirm({ nonce: pending.nonce, granted: true }, cwd);
     const r = await handleParadiusBypass({ action: "off" }, cwd);
     assert.equal(r.status, "deactivated");
     assert.equal(r.was_active, true);

@@ -101,6 +101,7 @@ export const ActivePlanSchema = z.object({
   path: z.string().min(1),
   planner_dispatch_id: z.string().min(1),
   subtasks: z.array(ActivePlanSubtaskSchema).default([]),
+  title: z.string().optional(),
 });
 export type ActivePlan = z.infer<typeof ActivePlanSchema>;
 

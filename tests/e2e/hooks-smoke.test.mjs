@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { installIsolatedParadiusRegistry } from "../helpers/isolated-paradius-home.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const FIXTURE_DIR = fileURLToPath(new URL("./fixtures", import.meta.url));
@@ -82,6 +83,7 @@ describe("hooks smoke (dist fixtures)", () => {
     const spec = JSON.parse(readFileSync(join(FIXTURE_DIR, file), "utf8"));
     it(spec.name ?? file, async () => {
       const tmp = await mkdtemp(join(tmpdir(), "e2e-hook-"));
+      const registry = await installIsolatedParadiusRegistry();
       try {
         await mkdirAsync(join(tmp, ".cursor-session"), { recursive: true });
         await applySetup(tmp, spec.setup);
@@ -90,6 +92,7 @@ describe("hooks smoke (dist fixtures)", () => {
           ...spec.env,
           PARADIUS_CWD: tmp,
           PARADIUS_SESSION_ID: spec.env?.PARADIUS_SESSION_ID ?? "test-e2e",
+          PARADIUS_ACTIVE_SESSION_ROOT: registry.root,
         };
         const stdin = expandRepeatMacros(spec.stdin ?? {});
         const { code, out } = await runHook(spec.hook, stdin, env, tmp);
@@ -105,7 +108,7 @@ describe("hooks smoke (dist fixtures)", () => {
           }
         }
         if (spec.expect?.logEventIncludes) {
-          const logPath = join(tmp, ".cursor-session", "logs", "paradius.ndjson");
+          const logPath = join(tmp, ".cursor-session", "logs-test", "paradius.ndjson");
           let logText = "";
           try {
             logText = await readFile(logPath, "utf8");
@@ -125,6 +128,7 @@ describe("hooks smoke (dist fixtures)", () => {
           }
         }
       } finally {
+        await registry.restore();
         await rmAsync(tmp, { recursive: true, force: true });
       }
     });

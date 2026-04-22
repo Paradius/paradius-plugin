@@ -3,7 +3,7 @@ import { classify } from "../lib/command-classifier.js";
 import { resolveHookCwd } from "../lib/hook-cwd.js";
 import { emit, emitError, readStdinJson } from "../lib/hook-io.js";
 import { appendLog, logParadius } from "../lib/logger.js";
-import { resolveSessionId } from "../lib/session-state.js";
+import { resolveToolSessionId } from "../lib/session-state.js";
 import { decideShellMutatorPolicy } from "../lib/shell-mutator-policy.js";
 import { ShellStdinSchema } from "./hook-schemas.js";
 
@@ -18,7 +18,7 @@ async function main(): Promise<void> {
     // the workspace resolver so log writes land in the workspace regardless.
     const { cwd: workspaceCwd } = await resolveHookCwd(raw);
     const cwd = input.cwd ?? workspaceCwd;
-    const sessionId = resolveSessionId(process.env);
+    const sessionId = await resolveToolSessionId(process.env, {}, workspaceCwd);
     if (await isBypassed(workspaceCwd, sessionId)) {
       await appendLog(HOOK, workspaceCwd, { bypass: true, session_id: sessionId });
       emit({ permission: "allow" });
@@ -31,6 +31,7 @@ async function main(): Promise<void> {
     // `shellCwd` preserves the shell-call-site cwd as observability metadata.
     await logParadius(workspaceCwd, {
       event: "hook.beforeShellMutatorDeny",
+      session_id: sessionId,
       cmd: command.slice(0, 500),
       cmdClass,
       decision: perm,

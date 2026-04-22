@@ -7,8 +7,9 @@ interface SecretPattern {
 }
 
 const PATTERNS: SecretPattern[] = [
-  { kind: "basename", re: /^\.env$/, label: ".env" },
-  { kind: "basename", re: /^\.env\..+$/, label: ".env.*" },
+  { kind: "basename", re: /^\.env$/i, label: ".env" },
+  { kind: "basename", re: /^\.env\..+$/i, label: ".env.*" },
+  { kind: "basename", re: /^.+\.env$/i, label: "*.env" },
   { kind: "basename", re: /^\.envrc$/, label: ".envrc" },
   { kind: "basename", re: /^credentials(?:\.[a-z0-9]+)?$/i, label: "credentials" },
   { kind: "basename", re: /^application_default_credentials\.json$/i, label: "gcloud adc" },
@@ -16,7 +17,11 @@ const PATTERNS: SecretPattern[] = [
   { kind: "basename", re: /^secrets\.json$/i, label: "secrets.json" },
   { kind: "basename", re: /\.key$/i, label: "*.key" },
   { kind: "basename", re: /\.pem$/i, label: "*.pem" },
-  { kind: "basename", re: /^id_(rsa|dsa|ecdsa|ed25519|ecdsa_sk|ed25519_sk)$/, label: "ssh id" },
+  {
+    kind: "basename",
+    re: /^id_(rsa|dsa|ecdsa|ed25519|ecdsa_sk|ed25519_sk)$/i,
+    label: "ssh id",
+  },
   { kind: "basename", re: /^kubeconfig$/, label: "kubeconfig" },
   { kind: "fullPath", re: /(^|\/)\.kube\/config(?:\/|$|\.)/, label: ".kube/config" },
   { kind: "basename", re: /^\.(npmrc|netrc|pypirc)$/, label: "pkg auth" },

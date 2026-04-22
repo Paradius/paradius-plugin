@@ -18,13 +18,15 @@ export async function probe(ctx) {
   };
 
   const toolBin = join(ctx.distDir, "mcp-server", "tools", "paradius-bypass.mjs");
+  const confirmBin = join(ctx.distDir, "mcp-server", "tools", "paradius-bypass-confirm.mjs");
   try {
     await stat(toolBin);
+    await stat(confirmBin);
   } catch {
     return result({
       ...base,
       status: "skipped",
-      summary: "dist/mcp-server/tools/paradius-bypass.mjs not found",
+      summary: "dist/mcp-server/tools/paradius-bypass*.mjs not found",
       nextStep: "Run `pnpm build` and retry.",
     });
   }
@@ -44,10 +46,17 @@ export async function probe(ctx) {
   let invokeError = null;
   try {
     const mod = await import(pathToFileURL(toolBin).href);
+    const confirmMod = await import(pathToFileURL(confirmBin).href);
     response = await mod.handleParadiusBypass(
       { action: "on", ttl_minutes: 5, session_id: explicitSid },
       cwd,
     );
+    if (response && typeof response === "object" && response.status === "pending_consent") {
+      response = await confirmMod.handleParadiusBypassConfirm(
+        { nonce: response.nonce, granted: true, session_id: explicitSid },
+        cwd,
+      );
+    }
   } catch (err) {
     invokeError = err instanceof Error ? err.message : String(err);
   } finally {
