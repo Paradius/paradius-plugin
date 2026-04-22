@@ -1,3 +1,4 @@
+import { resolveHookCwd } from "../lib/hook-cwd.js";
 import { emit, emitError, readStdinJson } from "../lib/hook-io.js";
 import { logParadius } from "../lib/logger.js";
 import { isSecretPath } from "../lib/secrets-match.js";
@@ -10,7 +11,7 @@ async function main(): Promise<void> {
     const raw = await readStdinJson<unknown>();
     const input = ReadFileStdinSchema.parse(raw);
     const path = input.file_path ?? "";
-    const cwd = process.env.PARADIUS_CWD ?? process.cwd();
+    const { cwd } = await resolveHookCwd(raw);
     if (!isSecretPath(path)) {
       emit({});
       return;

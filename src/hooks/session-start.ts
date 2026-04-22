@@ -5,7 +5,11 @@ import { fileURLToPath } from "node:url";
 import { Budget, getBudgetPath, migrateLegacyBudgetIfNeeded } from "../config/budget.js";
 import { detectCapabilities } from "../config/workspace/capabilities.js";
 import { detectProfile } from "../config/workspace/profiles.js";
+import { detectSubmodules, renderSubmodulesBlock } from "../config/workspace/submodules.js";
+import { writeActiveSession } from "../lib/active-session-registry.js";
 import { purgeOld } from "../lib/attachment-store.js";
+import { isParadiusDebug } from "../lib/debug-flag.js";
+import { loadDirectorInjection } from "../lib/director-injection.js";
 import { diskSweep } from "../lib/disk-sweep.js";
 import { syncDocs } from "../lib/docs-sync.js";
 import { emit, emitError, readStdinJson } from "../lib/hook-io.js";
@@ -15,8 +19,10 @@ import { effectivePreCompletionCommand } from "../lib/pre-completion-config.js";
 import { loadRules } from "../lib/rule-loader.js";
 import { isValidSessionId } from "../lib/session-id.js";
 import { detectIncompleteSessions } from "../lib/session-reconstruction.js";
+import { ensureSessionScaffold } from "../lib/session-scaffold.js";
 import { renderIncompleteBlock } from "../lib/session-start-render.js";
 import { warnIfSessionIdShared } from "../lib/session-state.js";
+import { resolveWorkspaceCwd } from "../lib/workspace-resolve.js";
 import { renderInstallStatusLine } from "./install-status-render.js";
 
 const HOOK = "session-start";
@@ -25,16 +31,70 @@ const PLUGIN_VERSION = "2.0.0-alpha.0";
 interface StdinShape {
   session_id?: string;
   cwd?: string;
+  /** Cursor passes the open workspace(s) here. Shape handled in workspace-resolve. */
+  workspace_roots?: unknown;
+  /** Email Cursor reports for the IDE account (stored in registry for drift detection). */
+  user_email?: string;
+}
+
+/** RFC 5322-ish sanity check; rejects empty strings and obviously malformed values. */
+function normalizeEmail(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed.length === 0) return undefined;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return undefined;
+  return trimmed;
 }
 
 async function main(): Promise<void> {
   try {
     const input = await readStdinJson<StdinShape>();
-    const cwd = process.env.PARADIUS_CWD ?? input.cwd ?? process.cwd();
+    const resolved = await resolveWorkspaceCwd({
+      stdinCwd: input.cwd,
+      stdinWorkspaceRoots: input.workspace_roots,
+    });
+    const cwd = resolved.cwd;
     const sessionId =
       input.session_id ?? process.env.PARADIUS_SESSION_ID ?? `sess-${Date.now().toString(36)}`;
     const detection = await detectProfile(cwd, process.env);
     const capabilities = await detectCapabilities(cwd);
+    let submodules: Awaited<ReturnType<typeof detectSubmodules>> = [];
+    try {
+      submodules = await detectSubmodules(cwd);
+    } catch (err) {
+      await appendLog(HOOK, cwd, {
+        sessionId,
+        submodulesError: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    try {
+      const scaffold = await ensureSessionScaffold(cwd);
+      if (scaffold.patchedGitignore) {
+        await appendLog(HOOK, cwd, { sessionId, scaffold });
+      }
+    } catch (err) {
+      await appendLog(HOOK, cwd, {
+        sessionId,
+        scaffoldError: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    // Bug 18: publish the active session id to a global registry so the
+    // long-lived MCP server (paradius_bypass, paradius_session_complete, ...)
+    // can attribute tool calls to the right chat session when its own env is
+    // frozen. Silent failure is acceptable — the registry is advisory.
+    if (isValidSessionId(sessionId)) {
+      const ideEmail =
+        normalizeEmail(input.user_email) ?? normalizeEmail(process.env.CURSOR_USER_EMAIL);
+      await writeActiveSession({
+        session_id: sessionId,
+        workspace_cwd: cwd,
+        activated_at: Date.now(),
+        pid: process.pid,
+        ...(ideEmail ? { ide_email: ideEmail } : {}),
+      });
+    }
 
     await migrateLegacyBudgetIfNeeded(cwd, sessionId);
     if (isValidSessionId(sessionId)) {
@@ -69,7 +129,11 @@ async function main(): Promise<void> {
         const { installed_sha, tool_version } = state.data;
         const head = spawnSync("git", ["-C", devRepo, "rev-parse", "HEAD"], { encoding: "utf8" });
         if (head.status !== 0) {
-          installStatusLine = renderInstallStatusLine({ kind: "absent" });
+          installStatusLine = renderInstallStatusLine({
+            kind: "present",
+            installed_sha,
+            tool_version,
+          });
         } else {
           const headSha = head.stdout.trim();
           let behind: number | undefined;
@@ -121,6 +185,8 @@ async function main(): Promise<void> {
     const docsDestDir = join(cwd, ".cursor/docs/paradius");
     const docsLockFile = join(cwd, ".cursor-session/docs-sync.lock");
     const docsSourceDir = join(pluginRoot, "assets/docs/paradius");
+    const commandsDestDir = join(cwd, ".cursor/commands");
+    const commandsSourceDir = join(pluginRoot, "assets/commands");
 
     let docsSyncPayload: Record<string, unknown> | undefined;
     let docsSyncError: string | undefined;
@@ -149,6 +215,30 @@ async function main(): Promise<void> {
       }
     } catch (err) {
       docsSyncError = err instanceof Error ? err.message : String(err);
+    }
+
+    // Slash-command mirror: assets/commands → .cursor/commands. Verbatim copy
+    // (empty header) so Cursor can parse YAML frontmatter from byte 0. Runs
+    // with the same lock as docs so concurrent session-start hooks serialize.
+    let commandsSyncPayload: Record<string, unknown> | undefined;
+    let commandsSyncError: string | undefined;
+    try {
+      const commandsResult = await syncDocs({
+        sourceDir: commandsSourceDir,
+        destDir: commandsDestDir,
+        lockFile: docsLockFile,
+        header: () => "",
+      });
+      commandsSyncPayload = {
+        added: commandsResult.added.length,
+        updated: commandsResult.updated.length,
+        removed: commandsResult.removed.length,
+        unchanged: commandsResult.unchanged,
+        skipped: commandsResult.skipped.length,
+        durationMs: commandsResult.durationMs,
+      };
+    } catch (err) {
+      commandsSyncError = err instanceof Error ? err.message : String(err);
     }
 
     try {
@@ -194,6 +284,7 @@ async function main(): Promise<void> {
     const contextLines = [
       "[PARADIUS_ACTIVE]",
       `profile=${detection.profile}`,
+      `session_id=${sessionId}`,
       `budget: ${summary.used}/${summary.cap} dispatches, ~${tokensK}K/${tokensCapK}K tokens${warn}`,
       `version=${PLUGIN_VERSION}`,
     ];
@@ -205,7 +296,22 @@ async function main(): Promise<void> {
     } catch {
       /* non-fatal */
     }
-    contextLines.push("dispatcher=mcp_paradius_dispatch", "[/PARADIUS_ACTIVE]");
+    contextLines.push(
+      "dispatcher=mcp_paradius_dispatch (MCP tool available in this session — call directly)",
+      "[/PARADIUS_ACTIVE]",
+    );
+
+    let directorBlock = "";
+    let directorInjectionError: string | undefined;
+    try {
+      directorBlock = `\n\n${await loadDirectorInjection(pluginRoot)}`;
+    } catch (err) {
+      directorInjectionError = err instanceof Error ? err.message : String(err);
+    }
+
+    const submodulesBlock = renderSubmodulesBlock(submodules);
+    const combinedContext =
+      contextLines.join("\n") + mainRulesBlock + submodulesBlock + incompleteBlock + directorBlock;
 
     const out = {
       env: {
@@ -215,15 +321,53 @@ async function main(): Promise<void> {
         PARADIUS_BUDGET_PATH: budgetPath,
         PARADIUS_DOCS_PATH: docsDestDir,
       },
-      additional_context: contextLines.join("\n") + mainRulesBlock + incompleteBlock,
+      additional_context: combinedContext,
+      additionalContext: combinedContext,
+      hookSpecificOutput: {
+        hookEventName: "SessionStart",
+        additionalContext: combinedContext,
+      },
     };
+    const debugFields = isParadiusDebug()
+      ? {
+          cwdTried: resolved.tried,
+          processCwd: process.cwd(),
+          stdinKeys: Object.keys(input),
+          hasWorkspaceRoots: Array.isArray(input.workspace_roots),
+          envWorkspaceKeys: Object.keys(process.env).filter((k) =>
+            /^(PARADIUS|CURSOR|VSCODE|WORKSPACE)_/.test(k),
+          ),
+          envWorkspaceCandidates: {
+            CURSOR_PROJECT_DIR: process.env.CURSOR_PROJECT_DIR,
+            CURSOR_WORKSPACE: process.env.CURSOR_WORKSPACE,
+            CURSOR_WORKSPACE_LABEL: process.env.CURSOR_WORKSPACE_LABEL,
+            WORKSPACE_FOLDER_PATHS: process.env.WORKSPACE_FOLDER_PATHS,
+            VSCODE_CWD: process.env.VSCODE_CWD,
+            PARADIUS_CWD: process.env.PARADIUS_CWD,
+          },
+          contextHead: combinedContext.slice(0, 200),
+          contextTail: combinedContext.slice(-200),
+        }
+      : {};
+
     await appendLog(HOOK, cwd, {
       sessionId,
       profile: detection.profile,
       profileSource: detection.source,
       budget: summary,
+      // Top-level canonical field: `workspaceCwd` is the resolved workspace
+      // path that every other hook and MCP tool should agree on. Kept
+      // alongside `cwdSource` for provenance debugging.
+      workspaceCwd: cwd,
+      cwdSource: resolved.source,
+      emitBytes: Buffer.byteLength(JSON.stringify(out), "utf8"),
+      emitKeys: Object.keys(out),
+      ...debugFields,
+      ...(directorInjectionError ? { directorInjectionError } : {}),
       ...(docsSyncPayload ? { docsSync: docsSyncPayload } : {}),
       ...(docsSyncError ? { docsSyncError } : {}),
+      ...(commandsSyncPayload ? { commandsSync: commandsSyncPayload } : {}),
+      ...(commandsSyncError ? { commandsSyncError } : {}),
     });
     emit(out);
   } catch (err) {

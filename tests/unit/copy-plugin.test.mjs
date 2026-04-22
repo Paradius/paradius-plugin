@@ -83,6 +83,28 @@ describe("copyPlugin", () => {
     assert.equal(await readFile(join(destDir, ".cursor-rules-secret"), "utf8"), "x");
   });
 
+  it("orphan cleanup leaves empty ancestor directories removable (no EISDIR)", async () => {
+    // Regression for Bug 13 variant: when orphan files live deep inside a dir
+    // that source does not mirror, removeEmptyDirs must be able to drop the
+    // now-empty dirs without tripping ERR_FS_EISDIR on Node 22's rm() impl.
+    await mkdir(join(sourceDir, ".cursor-plugin"), { recursive: true });
+    await writeFile(join(sourceDir, ".cursor-plugin", "plugin.json"), "{}", "utf8");
+    await mkdir(destDir, { recursive: true });
+    await mkdir(join(destDir, ".cursor", "docs", "paradius", "design-patterns"), {
+      recursive: true,
+    });
+    await writeFile(
+      join(destDir, ".cursor", "docs", "paradius", "design-patterns", "stray.md"),
+      "# gone",
+      "utf8",
+    );
+
+    await copyPlugin({ sourceDir, destDir });
+
+    await assert.rejects(stat(join(destDir, ".cursor", "docs", "paradius", "design-patterns")));
+    await assert.rejects(stat(join(destDir, ".cursor")));
+  });
+
   it("second copy is idempotent with zero removals", async () => {
     await mkdir(join(sourceDir, ".cursor-plugin"), { recursive: true });
     await writeFile(join(sourceDir, ".cursor-plugin", "plugin.json"), "{}", "utf8");

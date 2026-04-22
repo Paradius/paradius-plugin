@@ -66,11 +66,12 @@ flowchart TD
 ### Auto-generated counts (models + knowledge packs)
 
 <!-- paradius:gen section="models" -->
-**Model aliases: 3**
+**Model aliases: 4**
 
 | Alias | CLI model id |
 |---|---|
-| `COMPOSER` | `composer-2` |
+| `COMPOSER` | `composer-2-fast` |
+| `FALLBACK` | `composer-2-fast` |
 | `SONNET` | `claude-4.6-sonnet-medium-thinking` |
 | `SONNET_LIGHT` | `claude-4.5-sonnet-thinking` |
 
@@ -414,11 +415,14 @@ Meaning/default columns are intentionally omitted here — see hook and dispatch
 | Env var | Readers |
 |---|---|
 | `PARADIUS_ACTIVE_PROFILE` | `dist/config/roles/index.mjs`, `dist/config/workspace/profiles.mjs`, `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/hooks/after-mcp-dispatch.mjs`, `dist/hooks/before-mcp-dispatch.mjs`, `dist/hooks/session-start.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs` |
+| `PARADIUS_ACTIVE_SESSION_ROOT` | `dist/bin/whoami.mjs`, `dist/hooks/session-start.mjs`, `dist/lib/active-session-registry.mjs`, `dist/lib/session-state.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-bypass.mjs` |
 | `PARADIUS_ALLOW_ESCAPE_HATCHES` | `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-session-complete.mjs` |
+| `PARADIUS_BYPASS_ROOT` | `dist/hooks/before-mcp-dispatch.mjs`, `dist/hooks/before-shell-agent-deny.mjs`, `dist/hooks/before-shell-mutator-deny.mjs`, `dist/hooks/before-tool-task-deny.mjs`, `dist/lib/bypass-state.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-bypass.mjs` |
 | `PARADIUS_CONFIRM_USER_CLOSE` | `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-session-complete.mjs` |
-| `PARADIUS_CURSOR_AGENT_BIN` | `dist/dispatcher/print-client.mjs`, `dist/dispatcher/resolve-binary.mjs`, `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs` |
-| `PARADIUS_CWD` | `dist/bin/attach.mjs`, `dist/bin/sync-docs.mjs`, `dist/cli/metrics-cmd.mjs`, `dist/hooks/after-mcp-dispatch.mjs`, `dist/hooks/before-compact-warn.mjs`, `dist/hooks/before-mcp-dispatch.mjs`, `dist/hooks/before-read-file-secrets.mjs`, `dist/hooks/before-shell-agent-deny.mjs`, `dist/hooks/before-shell-mutator-deny.mjs`, `dist/hooks/before-tool-task-deny.mjs`, `dist/hooks/session-start.mjs`, `dist/lib/attachment-store.mjs`, `dist/lib/session-reconstruction.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-recover.mjs`, `dist/paradius.mjs` |
+| `PARADIUS_CURSOR_AGENT_BIN` | `dist/bin/whoami.mjs`, `dist/dispatcher/print-client.mjs`, `dist/dispatcher/resolve-binary.mjs`, `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs` |
+| `PARADIUS_CWD` | `dist/bin/attach.mjs`, `dist/bin/sync-docs.mjs`, `dist/cli/metrics-cmd.mjs`, `dist/hooks/after-mcp-dispatch.mjs`, `dist/hooks/before-compact-warn.mjs`, `dist/hooks/before-mcp-dispatch.mjs`, `dist/hooks/before-read-file-secrets.mjs`, `dist/hooks/before-shell-agent-deny.mjs`, `dist/hooks/before-shell-mutator-deny.mjs`, `dist/hooks/before-tool-task-deny.mjs`, `dist/hooks/session-start.mjs`, `dist/lib/attachment-store.mjs`, `dist/lib/hook-cwd.mjs`, `dist/lib/plugin-repo.mjs`, `dist/lib/session-reconstruction.mjs`, `dist/lib/shell-mutator-policy.mjs`, `dist/lib/workspace-resolve.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs`, `dist/mcp-server/tools/paradius-recover.mjs`, `dist/paradius.mjs`, `dist/roles/plugin-updater/index.mjs` |
 | `PARADIUS_DASHBOARD_PORT` | `dist/cli/analytics-cmd.mjs`, `dist/paradius.mjs` |
+| `PARADIUS_DEBUG` | `dist/hooks/before-mcp-dispatch.mjs`, `dist/hooks/session-start.mjs`, `dist/lib/debug-flag.mjs` |
 | `PARADIUS_DEV_REPO` | `dist/hooks/before-shell-mutator-deny.mjs`, `dist/hooks/session-start.mjs`, `dist/lib/plugin-repo.mjs`, `dist/lib/shell-mutator-policy.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs`, `dist/roles/plugin-updater/index.mjs` |
 | `PARADIUS_GATE_MODE` | `dist/hooks/before-mcp-dispatch.mjs` |
 | `PARADIUS_INSTALL_DIR` | `dist/hooks/session-start.mjs` |
@@ -426,6 +430,7 @@ Meaning/default columns are intentionally omitted here — see hook and dispatch
 | `PARADIUS_PROFILE` | `dist/config/roles/index.mjs`, `dist/config/workspace/profiles.mjs`, `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/hooks/after-mcp-dispatch.mjs`, `dist/hooks/before-mcp-dispatch.mjs`, `dist/hooks/session-start.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs` |
 | `PARADIUS_RECORD` | `dist/dispatcher/print-client.mjs`, `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs` |
 | `PARADIUS_REPLAY` | `dist/dispatcher/print-client.mjs`, `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs` |
+| `PARADIUS_ROUTING_GATE` | `dist/hooks/before-mcp-dispatch.mjs` |
 | `PARADIUS_SESSION_DIR` | `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs` |
 | `PARADIUS_SESSION_ID` | `dist/bin/attach.mjs`, `dist/cli/metrics-cmd.mjs`, `dist/dispatcher/print-session.mjs`, `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/hooks/after-mcp-dispatch.mjs`, `dist/hooks/before-compact-warn.mjs`, `dist/hooks/before-mcp-dispatch.mjs`, `dist/hooks/before-read-file-secrets.mjs`, `dist/hooks/before-shell-agent-deny.mjs`, `dist/hooks/before-shell-mutator-deny.mjs`, `dist/hooks/before-tool-task-deny.mjs`, `dist/hooks/session-start.mjs`, `dist/lib/logger.mjs`, `dist/lib/session-state.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-bypass.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs`, `dist/mcp-server/tools/paradius-session-complete.mjs`, `dist/paradius.mjs` |
 | `PARADIUS_STOPWHEN_TEST` | `dist/cli/analytics-cmd.mjs`, `dist/paradius.mjs` |
@@ -437,6 +442,7 @@ Meaning/default columns are intentionally omitted here — see hook and dispatch
 | `PARADIUS_SUBTASK_ID` | `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs` |
 | `PARADIUS_TEST_NDJSON_MAX_BYTES` | `dist/dispatcher/print-session.mjs`, `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/hooks/after-mcp-dispatch.mjs`, `dist/hooks/before-compact-warn.mjs`, `dist/hooks/before-mcp-dispatch.mjs`, `dist/hooks/before-read-file-secrets.mjs`, `dist/hooks/before-shell-agent-deny.mjs`, `dist/hooks/before-shell-mutator-deny.mjs`, `dist/hooks/before-tool-task-deny.mjs`, `dist/hooks/session-start.mjs`, `dist/lib/logger.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-bypass.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs`, `dist/mcp-server/tools/paradius-session-complete.mjs` |
 | `PARADIUS_UPSTREAM_URL` | `dist/hooks/before-shell-mutator-deny.mjs`, `dist/lib/plugin-repo.mjs`, `dist/lib/shell-mutator-policy.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs`, `dist/roles/plugin-updater/index.mjs` |
+| `PARADIUS_USER_CONFIG` | `dist/config/overlay/loader.mjs`, `dist/config/workspace/models.mjs`, `dist/dispatcher/print-session.mjs`, `dist/dispatcher/run.mjs`, `dist/dispatcher/session.mjs`, `dist/hooks/before-mcp-dispatch.mjs`, `dist/mcp-server.mjs`, `dist/mcp-server/tools/paradius-dispatch.mjs`, `dist/paradius.mjs` |
 <!-- /paradius:gen -->
 
 ### Package scripts (`package.json`)
@@ -450,10 +456,12 @@ Scripts are hyphenated (`paradius-recover`, `gen:overview`, …). Colon aliases 
 | `paradius-analytics` | `node dist/paradius.mjs analytics` |
 | `paradius-attach` | `node dist/bin/attach.mjs` |
 | `paradius-cost-report` | `node dist/paradius.mjs cost-report` |
+| `paradius-diagnose` | `node scripts/paradius-diagnose.mjs` |
 | `paradius-doctor` | `node scripts/paradius-doctor.mjs` |
 | `paradius-install` | `node scripts/paradius-install.mjs` |
 | `paradius-recover` | `node dist/paradius.mjs recover` |
 | `paradius-sync-docs` | `node dist/bin/sync-docs.mjs` |
+| `paradius-whoami` | `node dist/bin/whoami.mjs` |
 | `sync` | `node scripts/paradius-install.mjs` |
 <!-- /paradius:gen -->
 

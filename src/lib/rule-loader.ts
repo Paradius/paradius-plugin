@@ -147,6 +147,9 @@ export async function loadRules(opts: LoadRulesOptions): Promise<string> {
   } else if (opts.tier === "coordinator") {
     const coord = await loadDirRulesStrip(opts.assetsDir, "coordinator", true);
     if (coord) parts.push(coord);
+  } else if (opts.tier === "executor") {
+    const executor = await loadDirRulesStrip(opts.assetsDir, "executor", true);
+    if (executor) parts.push(executor);
   }
 
   for (const dirName of capabilityDirs) {

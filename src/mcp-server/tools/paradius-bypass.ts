@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { clearBypass, readBypass, writeBypass } from "../../lib/bypass-state.js";
 import { logParadius } from "../../lib/logger.js";
-import { resolveSessionId } from "../../lib/session-state.js";
+import { resolveToolSessionId } from "../../lib/session-state.js";
 
 export const PARADIUS_BYPASS_TOOL = {
   name: "paradius_bypass",
@@ -25,6 +25,13 @@ export const PARADIUS_BYPASS_TOOL = {
         type: "string",
         description: "Optional short reason (max 500 chars).",
       },
+      session_id: {
+        type: "string",
+        description:
+          "Optional explicit session ID. Pass the value from the [PARADIUS_ACTIVE] block " +
+          "when the MCP server cannot infer it from env (typical when the server runs as a " +
+          "long-lived process and PARADIUS_SESSION_ID is not propagated).",
+      },
     },
     required: ["action"],
   },
@@ -34,6 +41,7 @@ const InputSchema = z.object({
   action: z.enum(["on", "off", "status"]),
   ttl_minutes: z.number().int().min(1).max(60).optional(),
   reason: z.string().max(500).optional(),
+  session_id: z.string().min(1).max(128).optional(),
 });
 
 function userMessageOn(
@@ -62,7 +70,13 @@ export async function handleParadiusBypass(
       return { status: "invalid_input", error: parsed.error.message };
     }
     const { action, reason } = parsed.data;
-    const sessionId = resolveSessionId(process.env);
+    // Bug 18: when the client does not pass `session_id`, use the async tool
+    // resolver — it layers the active-session registry (written by the
+    // session-start hook) on top of the env var lookup, so the long-lived
+    // MCP server no longer attributes every call to the `unknown` sentinel.
+    const sessionId = await resolveToolSessionId(process.env, {
+      ...(parsed.data.session_id !== undefined ? { explicitId: parsed.data.session_id } : {}),
+    });
 
     if (action === "on") {
       const ttlMinutes = parsed.data.ttl_minutes ?? 15;

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { access, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { readActiveSessionId } from "./active-session-registry.js";
 import { isProcessAlive } from "./file-lock-payload.js";
 import { InvalidSessionIdError, assertSessionId, isValidSessionId } from "./session-id.js";
 
@@ -56,6 +57,33 @@ export function resolveSessionId(
   if (!allowUnknownFallback) {
     throw new InvalidSessionIdError(raw ?? null);
   }
+  return UNKNOWN_SESSION_ID;
+}
+
+/**
+ * MCP-tool-side resolver. Same priority chain as {@link resolveSessionId} but
+ * falls back to the {@link readActiveSessionId} registry file BEFORE returning
+ * {@link UNKNOWN_SESSION_ID}. The MCP server is a long-lived process whose
+ * env is frozen at boot, so `PARADIUS_SESSION_ID` is never populated per-chat;
+ * the registry is written by `session-start` each time a chat opens (Bug 18).
+ *
+ * Hook subprocesses must keep using the synchronous {@link resolveSessionId}
+ * — they get `PARADIUS_SESSION_ID` from env directly and have no reason to
+ * touch the filesystem again.
+ */
+export async function resolveToolSessionId(
+  env: NodeJS.ProcessEnv = process.env,
+  opts: ResolveSessionIdOptions = {},
+): Promise<string> {
+  const { explicitId } = opts;
+  if (explicitId !== undefined) {
+    if (!isValidSessionId(explicitId)) throw new InvalidSessionIdError(explicitId);
+    return explicitId;
+  }
+  const raw = env.PARADIUS_SESSION_ID?.trim();
+  if (raw && isValidSessionId(raw)) return raw;
+  const fromRegistry = await readActiveSessionId();
+  if (fromRegistry && isValidSessionId(fromRegistry)) return fromRegistry;
   return UNKNOWN_SESSION_ID;
 }
 

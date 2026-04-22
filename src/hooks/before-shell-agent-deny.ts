@@ -1,4 +1,5 @@
 import { isBypassed } from "../lib/bypass-state.js";
+import { resolveHookCwd } from "../lib/hook-cwd.js";
 import { emit, emitError, readStdinJson } from "../lib/hook-io.js";
 import { appendLog, logParadius } from "../lib/logger.js";
 import { resolveSessionId } from "../lib/session-state.js";
@@ -27,7 +28,7 @@ async function main(): Promise<void> {
   try {
     const raw = await readStdinJson<unknown>();
     const input = ShellStdinSchema.parse(raw);
-    const cwd = process.env.PARADIUS_CWD ?? process.cwd();
+    const { cwd } = await resolveHookCwd(raw);
     const cmd = (input.command ?? "").trim();
     if (!AGENT_INVOCATION.test(cmd)) {
       emit({});

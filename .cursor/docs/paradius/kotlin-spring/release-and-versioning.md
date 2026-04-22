@@ -33,6 +33,25 @@
 
 - There is **no** Google Play / App Store / TestFlight step in the JVM path. The role `kotlin-spring-release-manager` drives Maven publish + Git tag + build-info propagation, not mobile store uploads.
 
+### Shell policy constraints
+
+The `kotlin-spring-release-manager` role is tagged `release_scope: "customer"` in `src/config/roles/data.ts`. The shell hook policy grants it:
+
+- `git tag`, `git commit`, `git push --follow-tags`, `git push origin <tag>`, `git fetch`, `git pull` — **allowed** in the customer repo.
+- `./gradlew publish`, `./gradlew release`, or any non-git command — **allowed** (classified as `unknown` → `allow`; Gradle is the release engine).
+
+Explicitly denied:
+
+- `git push --force`, `git push -f` — catastrophic.
+- `git reset --hard` — catastrophic.
+- `git clean -fd` — catastrophic.
+- `git branch -D main|master` — catastrophic.
+- Any mutation inside `$PARADIUS_DEV_REPO` — that territory belongs to `plugin-updater`.
+
+If a release attempt hits a deny it means either (a) the role config lost its `release_scope` (audit `data.ts`), or (b) the command falls under a catastrophic form (rewrite it without `--force` etc.). Both cases are deliberate, not oversights — the owner must update this document before adjusting policy.
+
+Coordinator routing for which role to dispatch lives in `rules/coordinator/01-delegate.mdc`.
+
 ## Version matrix (detectable anchors)
 
 | Tool | Version | Anchor |
@@ -55,4 +74,3 @@ Any drift from this matrix is a review signal; the rule profile `spring/00-sprin
 
 - Role: `kotlin-spring-release-manager`.
 - Knowledge-doc consumers: `kotlin-spring-app-builder` (for `USE_LOCAL_LIBS` semantics), `kotlin-spring-release-manager`.
-```

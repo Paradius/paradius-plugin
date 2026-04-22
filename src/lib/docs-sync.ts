@@ -131,7 +131,11 @@ export async function syncDocs(opts: SyncDocsOptions): Promise<SyncDocsResult> {
       const destPath = join(opts.destDir, ...rel.split("/"));
       try {
         const sourceContent = await readFile(srcPath, "utf8");
-        const finalContent = `${headerFn(rel)}\n\n${sourceContent}`;
+        const header = headerFn(rel);
+        // An empty header is a signal from the caller that the file must be
+        // mirrored verbatim — e.g. slash-command files whose YAML frontmatter
+        // must start at byte 0 for Cursor to parse them correctly.
+        const finalContent = header === "" ? sourceContent : `${header}\n\n${sourceContent}`;
         const nextHash = sha256Hex(finalContent);
         let destHash: string | undefined;
         try {

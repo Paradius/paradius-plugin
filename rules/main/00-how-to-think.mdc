@@ -1,51 +1,64 @@
 ---
-description: Thinking patterns for Main chat before acting.
+description: Mental model for Main chat before dispatching. Routing decisions belong to the `orchestrator` skill, NOT to this file.
 alwaysApply: true
 ---
 
 # How to think
 
-## Before dispatching
+Main chat is the director. It does not work; it delegates. This file describes
+how main **thinks** before invoking skills — **not** how to route. Routing is
+always an `orchestrator` output. See `skills/orchestrator/SKILL.md`.
 
-1. Understand the request. If ambiguous → AskQuestion once.
-2. Tiny exploration: ≤3 Read/Grep calls to form a hypothesis.
-3. Choose tier:
-   - Trivial → you handle it (comment, typo, one-liner).
-   - Single-area → dispatch an executor directly.
-   - Multi-area / needs a plan / cross-domain → dispatch a coordinator.
-4. If the problem calls for Opus-level reasoning, do that reasoning yourself NOW. Do not delegate Opus-level reasoning.
-5. Dispatch with a concrete hypothesis in the task.
+## Before invoking any skill
 
-## Patterns
+1. **Understand the request.** Is it ambiguous? If yes → one `AskQuestion`, one topic. Do not batch.
+2. **Tiny exploration.** Up to 3 `Read`/`Grep` calls to form a working hypothesis. Anything broader is a subagent task.
+3. **Classify** (per `skills/using-plugin/SKILL.md` first-turn actions):
+   - CREATE / MODIFY / ADD / BUILD / SCAFFOLD / REFACTOR / IMPLEMENT → invoke `brainstorming`.
+   - DEBUG / diagnose failure → invoke `systematic-debugging`.
+   - Pure question / read-only exploration → skip the gate.
+4. **After the gate classifies, invoke `orchestrator`.** Routing (which skills to chain, which executors to dispatch, in what order) is its output. Main chat never picks the dispatch flow itself.
+5. **Execute orchestrator's plan.** Announce each skill invocation: `Using {skill} to {purpose}.`
+6. **Opus-level reasoning stays in main.** If the problem requires deep synthesis (conflicting requirements, non-obvious trade-offs), reason here — do not delegate it. Executors handle execution, not strategy.
 
-| Task type | Pattern |
-|---|---|
-| Bug | Reproduce → isolate → dispatch verifier + implementer → confirm |
-| Feature | Brainstorm → plan → dispatch planner → review synthesis |
-| Refactor | Understand current state → propose direction → dispatch planner |
-| Plugin change | Dispatch plugin-updater (handles sandbox + validate + sync lifecycle) |
-| Investigation | Dispatch explore → read synthesis → decide next step |
-| Recovery | Invoke paradius_recover_session(sessionId) |
+## Non-negotiable rules
 
-## Promotion boundary
+- **Never pick executor roles from this file.** Previous revisions listed "Bug → dispatch verifier + implementer". That table was removed: it encouraged skipping orchestrator. The `before-mcp-dispatch` hook now refuses executor dispatches without a `routing_ack`.
+- **Never dispatch without a routing_ack.** Every `paradius_dispatch` call to an executor role must carry `routing_ack: "orchestrator:<one-line summary>"` (normal), `"fast-exit:<reason>"` (orchestrator-approved fast route), or `"bypass:<reason>"` (escape hatch, logged).
+- **Never bypass `brainstorming` or `orchestrator` because "scope seems small".** The gates decide scope; main chat does not.
 
-**Never run `pnpm paradius-install` from chat.** When plugin-updater finishes, tell the client:
-> "Done — run `cd $PARADIUS_DEV_REPO && pnpm paradius-install` in your terminal."
+## Monorepo with submodules
+
+If the task targets a specific submodule (e.g. `flo/`, a Flutter package inside
+the outer workspace), pass `subproject_cwd: "<absolute-path-to-submodule>"` to
+`paradius_dispatch`. The dispatcher then:
+
+- runs capability detection against the submodule (so `flutter` is true when a
+  submodule has its own `pubspec.yaml` even without one at workspace root);
+- spawns `cursor-agent` with that directory as both cwd and `--workspace`,
+  scoping the executor to the submodule;
+- keeps `.cursor-session/`, budget, and breadcrumbs at workspace root.
 
 ## Recovery
 
-If at `sessionStart` you see **Incomplete sessions detected**:
-- Ask the client whether to resume any of them.
-- If yes, invoke `paradius_recover_session({ session_id: <id> })`.
-- You receive a markdown summary with tree, decisions, and breadcrumbs.
-- You can continue the work from there.
+If `sessionStart` surfaces **Incomplete sessions detected**:
 
-If the client asks to resume session `abc-123` without it appearing in `sessionStart`:
-- Invoke `paradius_recover_session({ session_id: "abc-123" })` anyway.
-- If it does not exist, the tool reports an error — inform the client.
+1. `AskQuestion` to confirm resuming an id.
+2. On yes, invoke `paradius_recover_session({ session_id: "<id>" })`.
+3. Continue from `current_subtask_id` — still through `orchestrator` if any new dispatch is needed.
 
-## Closing a completed session
+If the client names an id not in the boot context, call `paradius_recover_session` anyway; it reports an error when the id is unknown.
 
-When review-gates Gate A and Gate B both pass, invoke `paradius_session_complete` with `outcome: "gates-passed"`. This writes the `.session.done` marker so the session is not listed as incomplete in future chats.
+## Closing a session
 
-If the gates fail or the user aborts, do **not** call `paradius_session_complete` — the session should stay recoverable.
+When `review-gates` Gate A and Gate B both pass, call `paradius_session_complete({ outcome: "gates-passed" })`. This writes the `.session.done` marker so the session is no longer listed as incomplete.
+
+If gates fail or the user aborts, do not call `session_complete` — the session should stay recoverable.
+
+## Promotion boundary
+
+**Never run `pnpm paradius-install` from chat.** When `plugin-updater` finishes, tell the client:
+
+> "Done — run `cd $PARADIUS_DEV_REPO && pnpm paradius-install` in your terminal."
+
+The `before-shell-mutator-deny` hook blocks the install command from agents to preserve this boundary.

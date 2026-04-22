@@ -20,19 +20,34 @@ describe("paradius_bypass MCP tool", () => {
   let cwd;
   /** @type {string | undefined} */
   let prevSid;
+  /** @type {string | undefined} */
+  let prevBypassRoot;
+  /** @type {string} */
+  let bypassRoot;
 
   beforeEach(() => {
     prevSid = process.env.PARADIUS_SESSION_ID;
     process.env.PARADIUS_SESSION_ID = "tooltest-sid-1";
+    // Bypass markers now default to $HOME/.paradius/bypass. Isolate every test
+    // to a disposable root so the global dir is never touched.
+    prevBypassRoot = process.env.PARADIUS_BYPASS_ROOT;
+    bypassRoot = mkdtempSync(join(tmpdir(), "pbp-root-"));
+    process.env.PARADIUS_BYPASS_ROOT = bypassRoot;
   });
 
   afterEach(async () => {
     if (prevSid === undefined) process.env.PARADIUS_SESSION_ID = undefined;
     else process.env.PARADIUS_SESSION_ID = prevSid;
+    if (prevBypassRoot === undefined) process.env.PARADIUS_BYPASS_ROOT = undefined;
+    else process.env.PARADIUS_BYPASS_ROOT = prevBypassRoot;
+    const { rm } = await import("node:fs/promises");
     if (cwd) {
-      const { rm } = await import("node:fs/promises");
       await rm(cwd, { recursive: true, force: true });
       cwd = "";
+    }
+    if (bypassRoot) {
+      await rm(bypassRoot, { recursive: true, force: true });
+      bypassRoot = "";
     }
   });
 

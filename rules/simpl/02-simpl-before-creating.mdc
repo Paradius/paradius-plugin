@@ -5,6 +5,20 @@ globs: ["flo/lib/**/*.dart"]
 
 # SIMPL: before creating
 
+## Step 0 — identify cubit taxonomy BEFORE planning
+
+If your task touches any `*_cubit.dart` or `*_bloc.dart` (reading, modifying, testing, or depending on it), read the file first and write down — explicitly, in your plan — the answer to:
+
+> "What does this class extend?" → one of:
+>
+> - `SimplSubscriptionCubit<T>` (+ mixins) → **Producer** (MQTT source)
+> - `SimplEntityCubit<T>` → **Producer** (non-MQTT source)
+> - `SimplViewCoordinator<View, Raw, Extra>` → **Transformer** (pure composition — no `emit` / `upsert`, only `recompute` from constructor)
+> - `SimplCommandCubit<Req, Res>` → **Command**
+> - plain `Cubit<State>` → **UI-local**
+
+Skipping this step is how agents end up proposing "I'll subclass the ViewCoordinator and call `emit()`/`notifyChangeListeners()` manually" — technically compilable, structurally wrong. See `04-simpl-state` "ViewCoordinator is a pure function" and `12-simpl-decision-trees` "forbidden moves".
+
 ## Exploration checklist
 
 Before proposing any new file/folder/cubit/widget:
@@ -41,6 +55,8 @@ Before proposing any new file/folder/cubit/widget:
 | `context.watch` | `context.select` or `SliceSelectorWidget` |
 | Cross-context without barrel | `import 'package:flo/containers/containers.dart'` |
 | Cubit with manual `upsert()` on derived data | Use `SimplViewCoordinator` |
+| `SimplViewCoordinator` subclass calling `emit` / `notifyChangeListeners` / `upsert` | Wrong base class — convert to Producer or add a contributor (see `12-simpl-decision-trees` forbidden moves) |
+| Fake cubit in a test that extends `SimplSubscriptionCubit` / `SimplEntityCubit` / `SimplViewCoordinator` to emit manually | Use the **real** producer and drive it with `upsert()` or `SimplMockMqttBloc.simulateMessage` |
 | Native `FloatingActionButton`, `Icon`, `CircularProgressIndicator`, `Text` | `SimplFloatingActionButton`, `SimplIconView`, `SimplCircularIndicator`, `SimplText` |
 | `.withOpacity()` | `Simpl{Color}.opacity{XX}` |
 

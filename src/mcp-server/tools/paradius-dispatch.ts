@@ -44,6 +44,12 @@ export const PARADIUS_DISPATCH_TOOL = {
         maxItems: 50,
         description: "Optional planner decisions strings (max 50 items, 1024 chars each).",
       },
+      model_override: {
+        type: "string",
+        minLength: 1,
+        description:
+          "Override the role's model. Accepts a symbolic alias (COMPOSER, SONNET, FALLBACK) or a literal cursor-agent slug. Use after a CLI_RATE_LIMITED error to retry on the free tier without editing config.",
+      },
       updater: {
         type: "object",
         properties: {
@@ -53,6 +59,19 @@ export const PARADIUS_DISPATCH_TOOL = {
             maxItems: 20,
           },
         },
+      },
+      subproject_cwd: {
+        type: "string",
+        minLength: 1,
+        description:
+          "Optional absolute path to a submodule inside the workspace (e.g. '/path/to/monorepo/flo'). When set, capability detection runs against this directory, and cursor-agent is spawned with it as cwd and --workspace. Must resolve to a directory strictly under the workspace root. Use for monorepos where Flutter/Kotlin modules live in submodules without root-level manifests.",
+      },
+      routing_ack: {
+        type: "string",
+        minLength: 1,
+        maxLength: 500,
+        description:
+          "Short attestation that routing was produced by the `orchestrator` skill. Required by before-mcp-dispatch for executor-tier modify dispatches. Examples: 'orchestrator:<one-line summary>', 'fast-exit:<reason>', 'bypass:<reason>'.",
       },
     },
     required: ["role", "task"],

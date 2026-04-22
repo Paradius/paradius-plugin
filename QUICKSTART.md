@@ -53,7 +53,7 @@ Pre-completion defaults to `./gradlew test`, `flutter test`, `dart test`, `pnpm 
 4. The Main session (Opus) will route through `paradius_dispatch`, spawning coordinators and executors. Do not specify models — the role→model mapping is contractual (see OVERVIEW §3, §5).
 5. Destructive shell actions (`git push --force`, `reset --hard`, …) will be **asked** or **denied** by the shell policy. That is expected behavior — approve only what you intend.
 
-Podés también pedirle al agente `abrí el dashboard` o `paradius dashboard status` — detrás la tool `paradius_dashboard` corre el server detached y te pasa el URL con token. Sigue existiendo `pnpm paradius-analytics` si preferís levantarlo desde la terminal.
+You can also ask the agent `open the dashboard` or `paradius dashboard status` — under the hood the `paradius_dashboard` tool runs the server detached and hands you back a tokenized URL. `pnpm paradius-analytics` still works if you prefer starting it from the terminal.
 
 ## 4. Close the ticket cleanly (1 min)
 
@@ -88,9 +88,9 @@ Podés también pedirle al agente `abrí el dashboard` o `paradius dashboard sta
 | `paradius_dispatch` returns `BUDGET_EXCEEDED` | Session hit the dispatch cap (default 10). Reset by starting a new Cursor chat, or raise the cap in `paradius.yaml` (see OVERVIEW §14). |
 | Main tries `pnpm paradius-install` | Always denied from chat by design. Run it yourself in a terminal. |
 
-## Modo directo / bypass
+## Direct mode / bypass
 
-Use MCP tool `paradius_bypass` with `action: "on" | "off" | "status"`. `on` writes `.cursor-session/bypass/<session-id>.json` so hooks allow direct Shell/Read/Edit (and Task/agent) until TTL; default TTL 15 min, max 60 via `ttl_minutes`. `before-read-file-secrets` stays on. Example: tell the Main “/paradius off por 10 min para hacer rebase” so it calls `paradius_bypass({ action: "on", ttl_minutes: 10, reason: "rebase" })`; end early with `action: "off"`.
+Use MCP tool `paradius_bypass` with `action: "on" | "off" | "status"`. `on` writes `.cursor-session/bypass/<session-id>.json` so hooks allow direct Shell/Read/Edit (and Task/agent) until TTL; default TTL 15 min, max 60 via `ttl_minutes`. `before-read-file-secrets` stays on. Example: tell the Main "/paradius off for 10 min to rebase" so it calls `paradius_bypass({ action: "on", ttl_minutes: 10, reason: "rebase" })`; end early with `action: "off"`.
 
 ## What next?
 

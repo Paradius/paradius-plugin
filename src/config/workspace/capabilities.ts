@@ -20,9 +20,23 @@ const MODULE_SCAN_IGNORE = new Set([
   ".git",
   ".idea",
   "dist",
+  ".dart_tool",
+  ".pub-cache",
 ]);
 
-async function* streamModuleBuilds(cwd: string, depth = 0): AsyncGenerator<string> {
+/**
+ * Yields every file named `filename` under `cwd` up to {@link MODULE_SCAN_DEPTH}
+ * levels deep, skipping {@link MODULE_SCAN_IGNORE} directories and dotfiles.
+ *
+ * Used for monorepos where manifests (build.gradle.kts, pubspec.yaml) live in
+ * submodules, not at the root. A single-level `pathExists` check misses those
+ * layouts and yields false negatives in capability detection.
+ */
+export async function* streamManifestsNamed(
+  cwd: string,
+  filename: string,
+  depth = 0,
+): AsyncGenerator<string> {
   if (depth > MODULE_SCAN_DEPTH) return;
   let entries: Awaited<ReturnType<typeof readdir>>;
   try {
@@ -33,11 +47,22 @@ async function* streamModuleBuilds(cwd: string, depth = 0): AsyncGenerator<strin
   for (const entry of entries) {
     if (entry.isDirectory()) {
       if (MODULE_SCAN_IGNORE.has(entry.name) || entry.name.startsWith(".")) continue;
-      yield* streamModuleBuilds(join(cwd, entry.name), depth + 1);
-    } else if (entry.isFile() && entry.name === "build.gradle.kts") {
+      yield* streamManifestsNamed(join(cwd, entry.name), filename, depth + 1);
+    } else if (entry.isFile() && entry.name === filename) {
       yield join(cwd, entry.name);
     }
   }
+}
+
+function streamModuleBuilds(cwd: string): AsyncGenerator<string> {
+  return streamManifestsNamed(cwd, "build.gradle.kts");
+}
+
+async function hasAnyManifest(cwd: string, filename: string): Promise<boolean> {
+  for await (const _ of streamManifestsNamed(cwd, filename)) {
+    return true;
+  }
+  return false;
 }
 
 async function hasGradleAggregator(cwd: string): Promise<boolean> {
@@ -65,7 +90,12 @@ export async function hasSimplMarker(cwd: string): Promise<boolean> {
 }
 
 export const CAPABILITIES = {
-  flutter: (cwd: string) => pathExists(join(cwd, "pubspec.yaml")),
+  // Walks up to MODULE_SCAN_DEPTH levels so monorepos with Flutter submodules
+  // (e.g. `simpl/ui/ui/flo/pubspec.yaml`) are detected from the workspace root.
+  flutter: async (cwd: string) => {
+    if (await pathExists(join(cwd, "pubspec.yaml"))) return true;
+    return hasAnyManifest(cwd, "pubspec.yaml");
+  },
 
   kotlin: async (cwd: string) => {
     if (!(await hasGradleAggregator(cwd))) return false;

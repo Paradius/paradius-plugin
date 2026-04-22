@@ -15,8 +15,8 @@ alwaysApply: true
 
 ## Git ops
 
-- Safe (status/log/diff) → run freely.
-- mutator-local (add/commit/branch) → run freely.
-- mutator-remote (push/pull) → the hook will require AskQuestion; answer per the client’s instruction.
-- catastrophic (reset --hard, push --force) → same mandatory AskQuestion.
+- Safe (read-only: `status`, `log`, `diff`, `show`, `blame`, `rev-parse`, `ls-files`, `cat-file`, `describe`, `for-each-ref`, `reflog`, `shortlog`) → run freely. Subagents in readonly mode can also run these.
+- mutator-local (add/commit/branch/checkout/stash/rebase/merge) → run freely from Main; subagents in readonly mode are blocked.
+- mutator-remote (push/pull/fetch --prune) → the hook will require AskQuestion; answer per the client’s instruction.
+- catastrophic (reset --hard, push --force, clean -fd, branch -D main/master) → same mandatory AskQuestion.
 - Never `pnpm paradius-install` from chat. The hook will block you.

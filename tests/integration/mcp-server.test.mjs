@@ -98,7 +98,13 @@ describe("mcp-server paradius_dispatch tool", () => {
   });
 
   it("accepts subtask_id on paradius_dispatch (passes schema)", async () => {
-    const proc = spawn("node", [SERVER], { stdio: ["pipe", "pipe", "pipe"] });
+    // Point at /bin/false so the print client exits fast instead of hanging
+    // on a real cursor-agent spawn (which this test does not care about —
+    // we only assert that schema validation did not reject subtask_id).
+    const proc = spawn("node", [SERVER], {
+      stdio: ["pipe", "pipe", "pipe"],
+      env: { ...process.env, PARADIUS_CURSOR_AGENT_BIN: "/bin/false" },
+    });
     try {
       await rpc(proc, {
         jsonrpc: "2.0",

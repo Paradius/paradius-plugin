@@ -1,11 +1,12 @@
 import { getBudgetPath } from "../config/budget.js";
 import type { Budget } from "../config/budget.js";
 import type { RoleConfig } from "../config/roles/schema.js";
-import { resolveModelId } from "../config/workspace/models.js";
+import { resolveRoleModelId } from "../config/workspace/models.js";
 import { type BreadcrumbInput, writeBreadcrumb } from "../lib/breadcrumb.js";
 import { applyDispatchTerminal } from "../lib/dispatch-terminal.js";
 import { type Logger, logParadius } from "../lib/logger.js";
 import { failureOutput } from "./dispatch-output.js";
+import { buildCliFailure } from "./enrich-failure.js";
 import { createStreamAccumulator } from "./events.js";
 import { logDecisionsParseFailed } from "./extract-plan-telemetry.js";
 import { parseDecisionsFromAssistantText, tryParsePlanFromAssistantText } from "./extract-plan.js";
@@ -57,6 +58,8 @@ export interface RunPrintSessionFlowOpts {
   sessionId: string;
   /** When set, updates `active_plan.subtasks[id]` after the dispatch completes. */
   subtaskId?: string;
+  /** Alias or literal slug to use instead of the role's declared model. */
+  modelOverride?: string;
   /** Override breadcrumb writer (tests); defaults to {@link writeBreadcrumb}. */
   writeBreadcrumbFn?: (opts: BreadcrumbInput) => Promise<string>;
 }
@@ -81,10 +84,14 @@ export async function runPrintSessionFlow(opts: RunPrintSessionFlowOpts): Promis
     cwd,
     sessionId,
     subtaskId,
+    modelOverride,
     writeBreadcrumbFn,
   } = opts;
   const budgetPath = getBudgetPath(cwd, sessionId);
-  const modelId = resolveModelId(role.model);
+  const modelId = resolveRoleModelId(roleName, role.model, {
+    workspaceCwd: cwd,
+    ...(modelOverride !== undefined ? { modelOverride } : {}),
+  });
   const timeout = deferredTimeout(timeoutMs);
   const cancelGate = deferredCancel();
   let reservationSettled = false;
@@ -121,128 +128,88 @@ export async function runPrintSessionFlow(opts: RunPrintSessionFlowOpts): Promis
     void runPromise.catch(() => {});
     timeout.cancel();
     client.off("event", onEvt);
+    const terminateFailure = async (): Promise<
+      | {
+          ok: true;
+          durationMs: number;
+        }
+      | {
+          ok: false;
+          code: "BUDGET_DESYNC";
+          message: string;
+          durationMs: number;
+        }
+    > => {
+      const durationMs = Date.now() - startedAt;
+      await logParadius(cwd, {
+        event: "mcp.dispatch.end",
+        sessionId,
+        dispatchId,
+        parentId: parentDispatchId ?? null,
+        role: roleName,
+        tier: role.tier,
+        tokensIn: 0,
+        tokensOut: 0,
+        durationMs,
+        status: "fail",
+      });
+      const endedAt = new Date().toISOString();
+      const term = await applyDispatchTerminal(budgetPath, sessionId, {
+        dispatch: {
+          id: dispatchId,
+          parent_id: parentDispatchId,
+          role: roleName,
+          tier: role.tier,
+          tokens_in: 0,
+          tokens_out: 0,
+          started_at: startedAtIso,
+          ended_at: endedAt,
+          status: "fail",
+        },
+        roleName,
+        dispatchId,
+        outputOk: false,
+        subtaskId,
+        plan: null,
+        breadcrumbPath: "",
+        model: modelId,
+      });
+      if (!term.ok) {
+        return { ok: false, code: term.code, message: term.message, durationMs };
+      }
+      return { ok: true, durationMs };
+    };
+
     if (raced.kind === "timeout") {
       client.kill();
-      await logParadius(cwd, {
-        event: "mcp.dispatch.end",
-        sessionId,
-        dispatchId,
-        parentId: parentDispatchId ?? null,
-        role: roleName,
-        tier: role.tier,
-        tokensIn: 0,
-        tokensOut: 0,
-        durationMs: Date.now() - startedAt,
-        status: "fail",
+      const term = await terminateFailure();
+      if (!term.ok) return failureOutput(term.code, term.message, { duration_ms: term.durationMs });
+      return failureOutput("TIMEOUT", "timeout awaiting agent", {
+        duration_ms: term.durationMs,
       });
-      const endedAt = new Date().toISOString();
-      const termTimeout = await applyDispatchTerminal(budgetPath, sessionId, {
-        dispatch: {
-          id: dispatchId,
-          parent_id: parentDispatchId,
-          role: roleName,
-          tier: role.tier,
-          tokens_in: 0,
-          tokens_out: 0,
-          started_at: startedAtIso,
-          ended_at: endedAt,
-          status: "fail",
-        },
-        roleName,
-        dispatchId,
-        outputOk: false,
-        subtaskId,
-        plan: null,
-        breadcrumbPath: "",
-        model: modelId,
-      });
-      if (!termTimeout.ok) {
-        return failureOutput(termTimeout.code, termTimeout.message);
-      }
-      return failureOutput("TIMEOUT", "timeout awaiting agent");
     }
     if (raced.kind === "cancelled") {
-      await logParadius(cwd, {
-        event: "mcp.dispatch.end",
-        sessionId,
-        dispatchId,
-        parentId: parentDispatchId ?? null,
-        role: roleName,
-        tier: role.tier,
-        tokensIn: 0,
-        tokensOut: 0,
-        durationMs: Date.now() - startedAt,
-        status: "fail",
+      const term = await terminateFailure();
+      if (!term.ok) return failureOutput(term.code, term.message, { duration_ms: term.durationMs });
+      return failureOutput("CANCELLED", "readonly role violated by edit/write/shell tool_call", {
+        duration_ms: term.durationMs,
       });
-      const endedAt = new Date().toISOString();
-      const termCancel = await applyDispatchTerminal(budgetPath, sessionId, {
-        dispatch: {
-          id: dispatchId,
-          parent_id: parentDispatchId,
-          role: roleName,
-          tier: role.tier,
-          tokens_in: 0,
-          tokens_out: 0,
-          started_at: startedAtIso,
-          ended_at: endedAt,
-          status: "fail",
-        },
-        roleName,
-        dispatchId,
-        outputOk: false,
-        subtaskId,
-        plan: null,
-        breadcrumbPath: "",
-        model: modelId,
-      });
-      if (!termCancel.ok) {
-        return failureOutput(termCancel.code, termCancel.message);
-      }
-      return failureOutput("CANCELLED", "readonly role violated by edit/write/shell tool_call");
     }
     if (raced.kind === "error") {
-      await logParadius(cwd, {
-        event: "mcp.dispatch.end",
-        sessionId,
-        dispatchId,
-        parentId: parentDispatchId ?? null,
-        role: roleName,
-        tier: role.tier,
-        tokensIn: 0,
-        tokensOut: 0,
-        durationMs: Date.now() - startedAt,
-        status: "fail",
-      });
-      const endedAt = new Date().toISOString();
-      const termErr = await applyDispatchTerminal(budgetPath, sessionId, {
-        dispatch: {
-          id: dispatchId,
-          parent_id: parentDispatchId,
-          role: roleName,
-          tier: role.tier,
-          tokens_in: 0,
-          tokens_out: 0,
-          started_at: startedAtIso,
-          ended_at: endedAt,
-          status: "fail",
+      const term = await terminateFailure();
+      if (!term.ok) return failureOutput(term.code, term.message, { duration_ms: term.durationMs });
+      const pe = raced.cause instanceof PrintRemoteError ? raced.cause : undefined;
+      const enriched = buildCliFailure(raced.cause, raced.message, pe);
+      return failureOutput(enriched.code, enriched.message, {
+        duration_ms: term.durationMs,
+        error: {
+          code: enriched.code,
+          message: enriched.message,
+          ...(enriched.stdoutTail.length > 0 ? { non_json_stdout_tail: enriched.stdoutTail } : {}),
+          ...(enriched.stderrTail.length > 0 ? { stderr_tail: enriched.stderrTail } : {}),
+          ...(enriched.hint ? { hint: enriched.hint } : {}),
+          ...(enriched.recovery ? { recovery: enriched.recovery } : {}),
         },
-        roleName,
-        dispatchId,
-        outputOk: false,
-        subtaskId,
-        plan: null,
-        breadcrumbPath: "",
-        model: modelId,
-      });
-      if (!termErr.ok) {
-        return failureOutput(termErr.code, termErr.message);
-      }
-      const pe = raced.cause instanceof PrintRemoteError ? raced.cause : null;
-      const tail = pe?.nonJsonTail?.filter((l) => l.length > 0);
-      return failureOutput("UNKNOWN", raced.message, {
-        ...(tail?.length
-          ? { error: { code: "UNKNOWN", message: raced.message, non_json_stdout_tail: tail } }
-          : {}),
       });
     }
     const durationMs = Date.now() - startedAt;

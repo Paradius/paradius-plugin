@@ -49,8 +49,26 @@ function readPackageVersion(cwd: string): string {
 
 function loadDashboardHtml(): string {
   const here = dirname(fileURLToPath(import.meta.url));
-  const path = join(here, "index.html");
-  return readFileSync(path, "utf8");
+  // esbuild bundles this file into multiple entrypoints:
+  //   - dist/dashboard/server.mjs   (standalone — `here` = dist/dashboard)
+  //   - dist/paradius.mjs           (CLI entry  — `here` = dist)
+  //   - dist/cli/analytics-cmd.mjs  (sub-CLI    — `here` = dist/cli)
+  // Index HTML lives at dist/dashboard/index.html. Probe both sibling
+  // and `./dashboard/index.html` so every entrypoint resolves the asset
+  // without requiring duplicated copies on disk.
+  const candidates = [
+    join(here, "index.html"),
+    join(here, "dashboard", "index.html"),
+    join(here, "..", "dashboard", "index.html"),
+  ];
+  for (const path of candidates) {
+    try {
+      return readFileSync(path, "utf8");
+    } catch {
+      /* try next candidate */
+    }
+  }
+  throw new Error(`dashboard index.html not found. Searched: ${candidates.join(", ")}`);
 }
 
 export interface ParsedQueryOpts {

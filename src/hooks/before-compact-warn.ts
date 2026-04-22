@@ -1,3 +1,4 @@
+import { resolveHookCwd } from "../lib/hook-cwd.js";
 import { emit, emitError, readStdinJson } from "../lib/hook-io.js";
 import { logParadius } from "../lib/logger.js";
 
@@ -5,8 +6,8 @@ const HOOK = "before-compact-warn";
 
 async function main(): Promise<void> {
   try {
-    await readStdinJson();
-    const cwd = process.env.PARADIUS_CWD ?? process.cwd();
+    const raw = await readStdinJson<unknown>();
+    const { cwd } = await resolveHookCwd(raw);
     await logParadius(cwd, { event: "hook.beforeCompactWarn", decision: "warn" });
     emit({
       user_message:

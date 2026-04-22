@@ -1,5 +1,6 @@
 import { ROLE_NAMES } from "../config/roles/index.js";
 import { isBypassed } from "../lib/bypass-state.js";
+import { resolveHookCwd } from "../lib/hook-cwd.js";
 import { emit, emitError, readStdinJson } from "../lib/hook-io.js";
 import { appendLog, logParadius } from "../lib/logger.js";
 import { resolveSessionId } from "../lib/session-state.js";
@@ -11,15 +12,33 @@ async function main(): Promise<void> {
   try {
     const raw = await readStdinJson<unknown>();
     PreToolTaskStdinSchema.parse(raw);
-    const cwd = process.env.PARADIUS_CWD ?? process.cwd();
+    const { cwd } = await resolveHookCwd(raw);
     const sessionId = resolveSessionId(process.env);
     if (await isBypassed(cwd, sessionId)) {
       await appendLog(HOOK, cwd, { bypass: true, session_id: sessionId });
       emit({ permission: "allow" });
       return;
     }
+
+    const toolInput =
+      raw && typeof raw === "object"
+        ? ((raw as Record<string, unknown>).tool_input as Record<string, unknown> | undefined)
+        : undefined;
+    const taskPreview =
+      typeof toolInput?.description === "string"
+        ? toolInput.description.slice(0, 120)
+        : typeof toolInput?.prompt === "string"
+          ? toolInput.prompt.slice(0, 120)
+          : null;
+
     const roles = ROLE_NAMES.join(", ");
-    await logParadius(cwd, { event: "hook.beforeToolTaskDeny", decision: "deny" });
+    await logParadius(cwd, {
+      event: "hook.beforeToolTaskDeny",
+      decision: "deny",
+      session_id: sessionId,
+      cwd,
+      task_preview: taskPreview,
+    });
     emit({
       permission: "deny",
       user_message: "Paradius blocks Task tool. Use mcp_paradius_dispatch instead.",

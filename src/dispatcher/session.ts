@@ -1,6 +1,5 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { stat } from "node:fs/promises";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { Budget, getBudgetPath } from "../config/budget.js";
 import {
   InvalidRoleError,
@@ -10,12 +9,14 @@ import {
 } from "../config/roles/index.js";
 import type { RoleConfig } from "../config/roles/schema.js";
 import { detectCapabilities } from "../config/workspace/capabilities.js";
-import { resolveModelId } from "../config/workspace/models.js";
+import { resolveRoleModelId } from "../config/workspace/models.js";
 import { resolveProfile } from "../config/workspace/profiles.js";
 import { type Logger, createLogger, logParadius } from "../lib/logger.js";
 import { nestedOpusDenyForModelId } from "../lib/nested-opus-guard.js";
+import { findPluginRoot } from "../lib/plugin-root.js";
 import { loadRules } from "../lib/rule-loader.js";
 import { generateDispatchId, resolveSessionId, sessionDir } from "../lib/session-state.js";
+import { loadAgentBody } from "./agent-body.js";
 import { failureOutput } from "./dispatch-output.js";
 import { resolveEnforcement } from "./permissions.js";
 import { PrintClient, type PrintClientOptions } from "./print-client.js";
@@ -57,6 +58,37 @@ export function buildPrintEnv(input: BuildPrintEnvInput): Record<string, string>
   return env;
 }
 
+/**
+ * Resolves an optional `subproject_cwd` dispatch arg to an absolute directory
+ * that lives strictly inside the workspace. Returns the workspace cwd (no-op)
+ * when the arg is absent. Rejects symlink escapes and `..` traversal.
+ */
+async function resolveExecutorCwd(
+  workspaceCwd: string,
+  subprojectCwd: string | undefined,
+): Promise<{ ok: true; cwd: string } | { ok: false; reason: string }> {
+  if (subprojectCwd === undefined) return { ok: true, cwd: workspaceCwd };
+  const absolute = isAbsolute(subprojectCwd)
+    ? resolve(subprojectCwd)
+    : resolve(workspaceCwd, subprojectCwd);
+  const rel = relative(workspaceCwd, absolute);
+  if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) {
+    return {
+      ok: false,
+      reason: `subproject_cwd '${subprojectCwd}' must be a directory strictly inside the workspace '${workspaceCwd}'.`,
+    };
+  }
+  try {
+    const info = await stat(absolute);
+    if (!info.isDirectory()) {
+      return { ok: false, reason: `subproject_cwd '${absolute}' is not a directory.` };
+    }
+  } catch {
+    return { ok: false, reason: `subproject_cwd '${absolute}' does not exist.` };
+  }
+  return { ok: true, cwd: absolute };
+}
+
 export async function runDispatch(
   input: DispatchInput,
   deps?: RunDispatchDeps,
@@ -64,12 +96,16 @@ export async function runDispatch(
   const parsedIn = DispatchInputSchema.safeParse(input);
   if (!parsedIn.success) return failureOutput("INVALID_ARGUMENT", parsedIn.error.message);
   const cwd = deps?.cwd ?? process.cwd();
-  const assetsDir = deps?.assetsDir ?? fileURLToPath(new URL("../..", import.meta.url));
+  const assetsDir = deps?.assetsDir ?? findPluginRoot(import.meta.url);
   const env = deps?.env ?? process.env;
 
+  const executor = await resolveExecutorCwd(cwd, parsedIn.data.subprojectCwd);
+  if (!executor.ok) return failureOutput("INVALID_ARGUMENT", executor.reason);
+  const executorCwd = executor.cwd;
+
   const [profileDetection, capabilities] = await Promise.all([
-    resolveProfile({ profile: parsedIn.data.profile }, cwd, env),
-    detectCapabilities(cwd),
+    resolveProfile({ profile: parsedIn.data.profile }, executorCwd, env),
+    detectCapabilities(executorCwd),
   ]);
   const pack = reviewerPackFromContext(profileDetection.profile, capabilities);
   let role: RoleConfig;
@@ -85,8 +121,13 @@ export async function runDispatch(
 
   const parentDispatchId = env.PARADIUS_PARENT_DISPATCH_ID?.trim() || undefined;
   const dispatchId = generateDispatchId();
+  const modelOverride = parsedIn.data.modelOverride;
   if (parentDispatchId) {
-    const deny = nestedOpusDenyForModelId(resolveModelId(role.model));
+    const effectiveModelId = resolveRoleModelId(requestedRole, role.model, {
+      workspaceCwd: cwd,
+      modelOverride,
+    });
+    const deny = nestedOpusDenyForModelId(effectiveModelId);
     if (deny) {
       return failureOutput("NO_OPUS_NESTED", deny);
     }
@@ -103,9 +144,10 @@ export async function runDispatch(
   const enforcement = resolveEnforcement(role);
   let agentBody: string;
   try {
-    agentBody = await readFile(join(assetsDir, "agents", `${canonicalRole}.md`), "utf8");
-  } catch {
-    return failureOutput("UNKNOWN", "missing agent md");
+    agentBody = await loadAgentBody(join(assetsDir, "agents"), canonicalRole);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return failureOutput("UNKNOWN", `agent md load failed: ${msg}`);
   }
   let rules: string;
   try {
@@ -139,7 +181,7 @@ export async function runDispatch(
     ...(parsedIn.data.subtaskId !== undefined ? { subtaskId: parsedIn.data.subtaskId } : {}),
   });
   const client = (deps?.clientFactory ?? ((o: PrintClientOptions) => new PrintClient(o)))({
-    cwd,
+    cwd: executorCwd,
     logger,
     env: printEnv,
   });
@@ -147,6 +189,10 @@ export async function runDispatch(
   const startedAtIso = new Date(startedAt).toISOString();
   const taskAbbrev = parsedIn.data.task.slice(0, 80);
   const timeoutMs = parsedIn.data.timeout_ms ?? role.timeout_ms ?? 900_000;
+  const effectiveModelId = resolveRoleModelId(requestedRole, role.model, {
+    workspaceCwd: cwd,
+    modelOverride,
+  });
   await logParadius(cwd, {
     event: "mcp.dispatch.start",
     sessionId,
@@ -154,6 +200,8 @@ export async function runDispatch(
     parentId: parentDispatchId ?? null,
     role: requestedRole,
     tier: role.tier,
+    model: effectiveModelId,
+    modelAlias: role.model,
     tokensEst: Math.max(1, Math.ceil(parsedIn.data.task.length / 4)),
   });
   return runPrintSessionFlow({
@@ -175,5 +223,6 @@ export async function runDispatch(
     cwd,
     sessionId,
     subtaskId: parsedIn.data.subtaskId,
+    modelOverride,
   });
 }

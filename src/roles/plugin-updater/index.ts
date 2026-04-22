@@ -1,5 +1,6 @@
 import {
   type DevRepoConfig,
+  type GitReadFn,
   type GitSpawnFn,
   ensureDevRepo,
   readGitOutput,
@@ -34,6 +35,7 @@ export interface PluginUpdaterLifecycleInput {
   /** Optional work step (e.g. file writes) before validation. */
   work?: () => Promise<StepResult>;
   runGit?: GitSpawnFn;
+  readOutput?: GitReadFn;
   stashList?: (repoPath: string) => Promise<string>;
   pnpm?: (script: PnpmScript) => Promise<StepResult>;
   /** Lines under `Changes:` in the commit message. */
@@ -65,12 +67,13 @@ export async function runPluginUpdaterLifecycle(
 ): Promise<{ ok: boolean; message: string }> {
   const cfg = resolveDevRepo(input.env);
   const runGit = input.runGit ?? runGitCommand;
+  const readOutput = input.readOutput ?? readGitOutput;
   const stashList = input.stashList ?? ((p: string) => readGitOutput(["-C", p, "stash", "list"]));
   const pnpm = input.pnpm ?? ((s: PnpmScript) => runPnpmScript(cfg.path, s));
 
   let ensure: Awaited<ReturnType<typeof ensureDevRepo>>;
   try {
-    ensure = await ensureDevRepo(cfg, { runGit });
+    ensure = await ensureDevRepo(cfg, { runGit, readOutput });
   } catch (e) {
     const err = e instanceof Error ? e.message : String(e);
     return {
@@ -78,10 +81,13 @@ export async function runPluginUpdaterLifecycle(
       message: `Failed at step ensureDevRepo. ${err}\nRecovery: fix network/path, then retry.`,
     };
   }
-  if (ensure.action === "existed-stale") {
+  if (ensure.action === "existed-stale" || ensure.action === "existed-stale-stash-kept") {
+    const stashHint = ensure.stashRef
+      ? ` Your local changes are preserved in stash "${ensure.stashRef}" at ${cfg.path}; recover with \`git -C ${cfg.path} stash list\` and \`git stash pop\`.`
+      : ` Inspect ${cfg.path}; fix remote/auth; retry.`;
     return {
       ok: false,
-      message: `Failed at step ensureDevRepo. Pull failed: ${ensure.stderr ?? "unknown"}. Recovery: inspect ${cfg.path}; fix remote/auth; retry.`,
+      message: `Failed at step ensureDevRepo. Pull failed: ${ensure.stderr ?? "unknown"}.${stashHint}`,
     };
   }
 

@@ -62,7 +62,7 @@ Code that changes together lives together. Organize by **feature** (bounded cont
 - **Shotgun surgery** — one logical change touches many classes → unify into one abstraction.
 
 ### Dispensables
-- **Comments explaining *what*** — the code should say what. Comments say **why**. See `02-flutter-dart-style` for rules.
+- **Comments explaining *what*** — the code should say what. Comments say **why**. See `core/06-comments-discipline.mdc` (universal) and `flutter/02-flutter-dart-style.mdc` (Dart-specific).
 - **Duplicate code** — DRY only when concepts are truly the same. Don't deduplicate coincidences.
 - **Dead code / speculative generality** — delete. Git remembers.
 - **Data class** (anemic model) — fields + getters + nothing else → move the behavior onto it (extension methods in Dart).

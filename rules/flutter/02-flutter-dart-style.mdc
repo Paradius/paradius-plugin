@@ -111,6 +111,8 @@ Not three separate statements on the same receiver.
 
 **Rule: code that needs comments to be understood needs to be rewritten, not documented.**
 
+See `core/06-comments-discipline.mdc` for the universal rule. Dart-specific enforcement below.
+
 | Do comment | Don't comment |
 |---|---|
 | **Why** a non-obvious decision was made (trade-off, constraint, workaround). | What the next line does (the code already says that). |
@@ -123,11 +125,23 @@ If you find yourself writing a paragraph: **extract a named function/widget** wh
 
 Stale comments are worse than no comments. If code changes and the comment doesn't, delete the comment.
 
+### Dartdoc on `@freezed` / value-object fields
+
+Freezed fields are usually self-documenting (name + type + default). A `///` block on a field must NOT:
+
+- narrate who populates it at runtime (that couples the model to its producer — belongs in the producer's test);
+- narrate who consumes it (that is the consumer's concern);
+- restate the field name in prose.
+
+A `///` block on a field IS allowed when it encodes a non-obvious invariant (e.g. units, enum-like constraints on a primitive, or a load-bearing default). Keep it to **one line** in that case.
+
 ## Anti-patterns (auto-reject at review)
 
 - Commented-out code. Git is your history.
 - `// TODO` without owner or ticket.
 - `@override` missing on actual overrides (the annotation exists for a reason).
 - Dartdoc that restates the signature.
+- Dartdoc on a freezed field that describes who populates/consumes it at runtime.
+- Dartdoc longer than 2 lines that could be replaced by renaming the symbol or extracting a type.
 - Public members without type annotations (`type_annotate_public_apis`).
 - `dynamic` in any new code outside well-understood JSON boundaries.

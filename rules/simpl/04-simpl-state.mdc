@@ -1,5 +1,5 @@
 ---
-description: "SIMPL state — Cubit taxonomy, Producer vs Transformer, SimplViewCoordinator, cleanup"
+description: "SIMPL state — Cubit taxonomy, Producer vs Transformer (ViewCoordinator), contributors, cleanup"
 globs: ["flo/lib/**/*_cubit.dart", "flo/lib/**/*_bloc.dart"]
 ---
 
@@ -7,88 +7,107 @@ globs: ["flo/lib/**/*_cubit.dart", "flo/lib/**/*_bloc.dart"]
 
 ## Cubit taxonomy
 
-| Type | Purpose | Example |
-|---|---|---|
-| Producer | MQTT/API → state | `RobotsCubit`, `NodesCubit` |
-| Transformer | State → view | `RobotViewCubit`, `AreaViewCubit` |
-| Command | Action → MQTT | `MoveRobotCubit` |
-| UI | Local UI state | `SelectionCubit` |
+| Type | Purpose | Base class | Example |
+|---|---|---|---|
+| **Producer** | IO → keyed entity state (MQTT / API / local writes) | `SimplSubscriptionCubit<T>` (MQTT) or `SimplEntityCubit<T>` (non-MQTT) | `RobotsCubit`, `NodesCubit` |
+| **Transformer** | Other cubits → derived view state (pure composition) | `SimplViewCoordinator<View, Raw, Extra>` | `RobotViewCubit`, `AreaViewCubit`, `RobotAisleRotationCubit` |
+| **Command** | Action → MQTT publish | `SimplCommandCubit<Req, Res>` | `MoveRobotCubit` |
+| **UI** | Local UI state (selection, modal toggle) | Plain `Cubit<State>` | `SelectionCubit` |
+
+## Base-class hierarchy (real)
+
+```
+Cubit<SimplEntityMap<T>>
+ └── SimplEntityCubit<T>                 [abstract] — upsert/remove/clearAll + change source
+      ├── SimplSubscriptionCubit<T>      [MQTT subscription → entities]
+      │    (+ SimplBatchingMixin<T>)     (batches high-freq updates)
+      │    (+ SimplBulkExportableMixin<T>) (bulk fetch via export topic)
+      └── (your custom non-MQTT producer)
+
+Cubit<SimplEntityMap<TView>>
+ └── SimplViewCoordinator<TView, TRaw, TExtra>   [abstract] — no upsert/remove, only recompute()
+```
+
+`SimplEntityCubit` is the abstract base for **Producers**. You almost never extend it directly — extend `SimplSubscriptionCubit` for MQTT-backed producers. `SimplViewCoordinator` is the base for **Transformers**; its state is a function of its sources, never of direct writes.
 
 ## Producer vs Transformer (CRITICAL)
 
-**Rule**: if you would never manually call `upsert()`, don't extend `SimplEntityCubit`.
+**Rule**: if you would never manually call `upsert()` / `remove()`, don't extend `SimplEntityCubit` (or any of its subclasses). Extend `SimplViewCoordinator`.
 
 ### Producer — "I AM the source"
 
-Owns data. You call `upsert()` / `remove()`. Extends `SimplBatchingCubit<T>` or `SimplSubscriptionCubit<T>`.
+Owns data. You (or the MQTT pipeline) call `upsert()` / `remove()`. Extends `SimplSubscriptionCubit<T>`.
 
-Canonical: [`flo/lib/nodes/shared/application/nodes_cubit.dart`](flo/lib/nodes/shared/application/nodes_cubit.dart).
+Canonical: [`flo/lib/robots/shared/application/listeners/robots_cubit.dart`](flo/lib/robots/shared/application/listeners/robots_cubit.dart).
 
 ### Transformer — "I COMPOSE sources"
 
-Derives views from other cubits. **No** `upsert()` / `remove()`. Extends `SimplViewCoordinator<View, Raw, Extra>`.
-
-Canonical: [`flo/lib/areas/shared/application/area_view_cubit.dart`](flo/lib/areas/shared/application/area_view_cubit.dart).
+Derives views from other cubits. **Never** calls `upsert()` / `remove()` / `emit()` / `notifyChangeListeners()` from itself. Extends `SimplViewCoordinator<View, Raw, Extra>`. The only state-mutation API is `recompute(labels)`, and you only call it from the **constructor** to seed the initial view for pre-existing raw keys:
 
 ```dart
-typedef AreaViewExtra = ({
-  SimplEntityMap<AreaDemandUpdated> demands,
-  SimplEntityMap<WorkstationConfig> configs,
-  SimplEntityMap<int> robotCounts,
-  SimplEntityMap<int> transferCounts,
-});
-
-class AreaViewCubit
-    extends SimplViewCoordinator<AreaView, SimplContainer, AreaViewExtra> {
-  AreaViewCubit({
-    required AreaCubit areaCubit,
-    required AreaDemandCubit demandCubit,
-    required WorkstationConfigCubit configCubit,
-    required RobotsPerAreaCubit robotsPerAreaCubit,
-    required TransfersPerAreaCubit transfersPerAreaCubit,
+class RobotAisleRotationCubit
+    extends SimplViewCoordinator<double, Robot, Map<String, bool>> {
+  RobotAisleRotationCubit({
+    required RobotsCubit robotsCubit,
+    required BayViewCubit bayViewCubit,
   }) : super(
-    rawSources: [areaCubit],
-    rawState: () => areaCubit.state,
-    extraState: () => (
-      demands: demandCubit.state,
-      configs: configCubit.state,
-      robotCounts: robotsPerAreaCubit.state,
-      transferCounts: transfersPerAreaCubit.state,
-    ),
-    contributors: [
-      SimplMatchedContributor(demandCubit),
-      SimplMatchedContributor(configCubit),
-      SimplMatchedContributor(robotsPerAreaCubit),
-      SimplMatchedContributor(transfersPerAreaCubit),
-    ],
-  );
+         rawSources: [robotsCubit],
+         rawState: () => robotsCubit.state,
+         extraState: () => _buildWideIndex(bayViewCubit.state),
+         contributors: [_BayAisleContributor(bayViewCubit)],
+         logger: Logger('RobotAisleRotationCubit'),
+       ) {
+    recompute(robotsCubit.state.keys); // seed: produce views for already-present raws
+  }
 
   @override
-  AreaView buildView(
+  double buildView(
     String label,
-    SimplContainer area,
-    AreaViewExtra extra,
-    SimplEntityMap<SimplContainer> rawMap,
-  ) {
-    return AreaView(
-      area: area,
-      demand: extra.demands[label] != null
-          ? AreaDemandSummary.fromUpdate(extra.demands[label]!)
-          : null,
-      robotsCount: extra.robotCounts[label] ?? 0,
-    );
-  }
+    Robot robot,
+    Map<String, bool> wideByAisleSide,
+    SimplEntityMap<Robot> robots,
+  ) { /* pure derivation */ }
 }
 ```
 
-`extraState` reads **pre-aggregated** `SimplEntityMap<int>` counts (O(1) lookup) instead of scanning the full robots/transfers collections each rebuild. The typedef is **public** (`AreaViewExtra`, not `_AreaExtra`) so tests can construct it.
+Canonical: [`flo/lib/areas/shared/application/area_view_cubit.dart`](flo/lib/areas/shared/application/area_view_cubit.dart), [`flo/lib/layouts/application/robot_aisle_rotation_cubit.dart`](flo/lib/layouts/application/robot_aisle_rotation_cubit.dart).
 
-## SimplChangeSource: delta-based
+## ViewCoordinator is a pure function (the idea behind "no upsert")
 
-Without deltas: any change emits the full `IMap<String, Robot>` (1000 items) → all 1000 builders notified (O(n)).
-With `SimplChangeSource`: "key X changed" → only listeners interested in X react (O(1)).
+A `SimplViewCoordinator`'s state at any moment is fully determined by:
 
-`SimplViewCoordinator` handles deltas automatically. For manual subscriptions:
+```
+state = { label: buildView(label, rawState()[label], extraState(), rawState())
+          for label in <affected labels> }
+```
+
+It does not decide **what** changed — its sources do (via `SimplChangeSource` deltas). It only decides **which labels to recompute** in response, via contributors.
+
+If you catch yourself wanting to call `emit()`, `notifyChangeListeners()`, or `upsert()` inside a `SimplViewCoordinator` subclass — even though `emit()` and `notifyChangeListeners()` are technically `protected` and reachable — **stop**. You are modeling a Producer with the wrong base class. Options:
+
+1. Add an extra source/contributor to the coordinator so the new signal reaches it through the normal delta pipeline.
+2. Move the stateful piece into a dedicated Producer and have the coordinator consume it as a raw source or contributor.
+3. If the value really is UI-local, it is not a ViewCoordinator — use a plain `Cubit<State>`.
+
+## Contributors — the three choices
+
+A `SimplViewCoordinator` reacts to two kinds of inputs: `rawSources` (entity maps keyed the same way as the view) and `contributors` (everything else). Each contributor decides **"given this delta from my source, which raw keys need recomputation?"**.
+
+| Contributor | Use when | Canonical |
+|---|---|---|
+| `SimplMatchedContributor(source)` | Source is keyed 1:1 with the raw (e.g. `FailuresCubit` keyed by robot label, `RobotsCubit` keyed by robot label). Change on key K → recompute K. | [`simpl_matched_contributor.dart`](simpl-flutter-core/lib/state/change_source/simpl_matched_contributor.dart) |
+| `SimplBroadcastContributor(source, {rawKeyOf})` | Source is keyed **differently** from the raw but each source entity maps to ONE raw key (tracked mode). E.g. robot → area mapping: `rawKeyOf: (robotLabel) => robotsCubit.get(robotLabel)?.area`. Handles removals and re-mappings automatically. | [`simpl_broadcast_contributor.dart`](simpl-flutter-core/lib/state/change_source/simpl_broadcast_contributor.dart) |
+| `SimplBroadcastContributor(source)` (no args) | Source is global scalar-ish state affecting every view (e.g. selection mode, ticker). Any change → recompute all raw keys. | same file, mode 1 |
+| Custom `implements SimplExtraContributor` | Domain mapping is N → M (one source delta can affect many raw keys via business rule). | `_BayAisleContributor` in [`robot_aisle_rotation_cubit.dart`](flo/lib/layouts/application/robot_aisle_rotation_cubit.dart) |
+
+**Decision**: start with `Matched`. If source keys don't line up with raw keys, try `Broadcast` with `rawKeyOf`. Only write a custom `SimplExtraContributor` when the mapping genuinely needs domain logic (like "bay delta on aisle-side X affects all robots on aisle-side X").
+
+## SimplChangeSource: why deltas matter
+
+Without deltas: any change emits the full `IMap<String, Robot>` (1000 items) → all 1000 widget builders notified (O(n)).
+With `SimplChangeSource`: "key M-A1-S2-1 changed" → only listeners interested in that label react (O(1)).
+
+`SimplViewCoordinator` handles this automatically. For **manual** subscriptions outside a coordinator:
 
 ```dart
 _source.addChangeListener(_onChanged);
@@ -104,13 +123,13 @@ Future<void> close() async {
 
 ```dart
 // ✅ always
-class RobotsCubit extends Cubit<SimplEntityMap<Robot>> { }
+class RobotsCubit extends SimplSubscriptionCubit<Robot> { }
 
 // ❌ never
 class RobotsCubit extends Cubit<IMap<String, Robot>> { }
 ```
 
-Reason: semantic clarity, extension methods, `SimplChangeSource` integration.
+Reason: semantic clarity, extension methods, `SimplChangeSource` integration come for free.
 
 ## Commands — always via `BlocProvider`
 
@@ -128,15 +147,15 @@ onPressed: () => MoveRobotCubit(mqtt).execute(cmd);
 ## Cleanup: only close what you create
 
 ```dart
-class RobotViewCubit extends Cubit<State> {
-  final RobotsCubit _robotsCubit;        // injected — don't close
+class RobotViewCubit extends SimplViewCoordinator<...> {
+  final RobotsCubit _robotsCubit;         // injected — don't close
   late final RobotFilterCubit _filterCubit; // owned — must close
 
   @override
   Future<void> close() async {
     await _filterCubit.close();  // ✅ owned
     // don't close _robotsCubit
-    return super.close();
+    return super.close();        // ✅ base class tears down source/contributor subs
   }
 }
 ```
@@ -147,4 +166,4 @@ Fold it into an existing related cubit's state. Adding a field to `SafetyZoneSel
 
 ## Decision trees
 
-For full "ViewCoordinator worth-it vs overkill" decision tree, see `12-simpl-decision-trees`.
+For "Producer vs Transformer" and "ViewCoordinator worth-it vs overkill" decision trees, see `12-simpl-decision-trees`.

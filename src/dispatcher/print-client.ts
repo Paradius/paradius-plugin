@@ -18,6 +18,22 @@ export class PrintRemoteError extends Error {
     super(message);
     this.name = "PrintRemoteError";
   }
+
+  /**
+   * Returns the last {@link NON_JSON_TAIL_MAX_LINES} non-empty stderr lines,
+   * each UTF-8 truncated to {@link NON_JSON_LINE_MAX_BYTES}. Empty when the
+   * child produced no stderr. Kept here (not at the call site) so every
+   * consumer surfaces the same bounded view.
+   */
+  stderrTail(): string[] {
+    if (!this.stderr) return [];
+    const lines = this.stderr
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0)
+      .map((l) => truncateUtf8Line(l, NON_JSON_LINE_MAX_BYTES));
+    return lines.slice(-NON_JSON_TAIL_MAX_LINES);
+  }
 }
 
 const NON_JSON_TAIL_MAX_LINES = 50;

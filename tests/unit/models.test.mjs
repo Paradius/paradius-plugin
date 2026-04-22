@@ -17,13 +17,33 @@ describe("model aliases", () => {
     }
   });
 
-  it("no alias collides to same short-id across distinct conceptual keys", () => {
+  it("no non-FALLBACK aliases collide to same short-id (catches fallback regression)", () => {
+    // FALLBACK is the one alias that is DESIGNED to duplicate another slug by
+    // default (it's the safety-net tier). Duplicates among primary aliases
+    // would still indicate a misconfiguration, so we only allow FALLBACK to
+    // collide.
     const seen = new Map();
     for (const [alias, id] of Object.entries(CLI_MODEL_IDS)) {
+      if (alias === "FALLBACK") continue;
       if (seen.has(id)) {
         assert.fail(`alias ${alias} and ${seen.get(id)} both map to ${id} (fallback regression?)`);
       }
       seen.set(id, alias);
     }
+  });
+});
+
+describe("alias slug contracts", () => {
+  // Fail loudly if someone accidentally points COMPOSER or FALLBACK back at a
+  // slower slug. This is the single source of truth for which concrete cursor-
+  // agent model answers to those aliases.
+  it("COMPOSER alias resolves to composer-2-fast", () => {
+    assert.equal(CLI_MODEL_IDS.COMPOSER, "composer-2-fast");
+    assert.equal(resolveModelId("COMPOSER"), "composer-2-fast");
+  });
+
+  it("FALLBACK alias resolves to composer-2-fast", () => {
+    assert.equal(CLI_MODEL_IDS.FALLBACK, "composer-2-fast");
+    assert.equal(resolveModelId("FALLBACK"), "composer-2-fast");
   });
 });

@@ -8,7 +8,8 @@
   },
   "bin": {
     "paradius": "./dist/paradius.mjs",
-    "paradius-attach": "./dist/bin/attach.mjs"
+    "paradius-attach": "./dist/bin/attach.mjs",
+    "paradius-whoami": "./dist/bin/whoami.mjs"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
@@ -29,12 +30,14 @@
     "format": "biome format --write src tests scripts",
     "paradius-install": "node scripts/paradius-install.mjs",
     "paradius-doctor": "node scripts/paradius-doctor.mjs",
+    "paradius-diagnose": "node scripts/paradius-diagnose.mjs",
     "paradius-sync-docs": "node dist/bin/sync-docs.mjs",
     "sync-docs": "node dist/bin/sync-docs.mjs",
     "sync": "node scripts/paradius-install.mjs",
     "doctor": "node scripts/paradius-doctor.mjs",
     "dev": "node scripts/dev.mjs",
     "paradius-attach": "node dist/bin/attach.mjs",
+    "paradius-whoami": "node dist/bin/whoami.mjs",
     "paradius-recover": "node dist/paradius.mjs recover",
     "paradius-analytics": "node dist/paradius.mjs analytics",
     "paradius-cost-report": "node dist/paradius.mjs cost-report",

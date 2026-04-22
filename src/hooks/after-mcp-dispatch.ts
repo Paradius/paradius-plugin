@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { type BudgetState, BudgetStateSchema, getBudgetPath } from "../config/budget.js";
 import { InvalidRoleError, resolveDispatchRoleConfigForCwd } from "../config/roles/index.js";
 import type { DispatchOutput } from "../dispatcher/types.js";
+import { resolveHookCwd } from "../lib/hook-cwd.js";
 import { emit, emitError, readStdinJson } from "../lib/hook-io.js";
 import { appendLog } from "../lib/logger.js";
 import { estimateTokens } from "../lib/token-estimate.js";
@@ -63,7 +64,7 @@ async function main(): Promise<void> {
       emit({});
       return;
     }
-    const cwd = process.env.PARADIUS_CWD ?? process.cwd();
+    const { cwd } = await resolveHookCwd(raw);
     const role = input.tool_input?.role ?? "unknown";
     let parsed: DispatchOutput | null = null;
     try {

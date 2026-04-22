@@ -68,12 +68,51 @@ describe("session-start hook", () => {
       .split("\n")
       .filter(Boolean)
       .map((l) => JSON.parse(l));
+    // session-start may emit multiple NDJSON lines per invocation (scaffold
+    // bootstrap, docs sweep, then the main summary). The profile/profileSource
+    // fields only appear on the main summary line; filter explicitly.
     const sessionStart = lines.find(
-      (j) => j.event === "hook.sessionStart" || j.hook === "session-start",
+      (j) =>
+        (j.event === "hook.sessionStart" || j.hook === "session-start") &&
+        typeof j.profileSource === "string",
     );
-    assert.ok(sessionStart, "expected hook.sessionStart line");
+    assert.ok(sessionStart, "expected hook.sessionStart line with profileSource");
     assert.equal(sessionStart.profileSource, "auto");
     assert.equal(sessionStart.profile, "simpl");
+  });
+
+  it("emits PARADIUS_SUBPROJECTS block listing detected Flutter/Kotlin submodules", async () => {
+    const { mkdir } = await import("node:fs/promises");
+    await mkdir(join(cwd, "flo"), { recursive: true });
+    await writeFile(join(cwd, "flo", "pubspec.yaml"), "name: flo\n");
+    await mkdir(join(cwd, "rest-gateway-comms"), { recursive: true });
+    await writeFile(
+      join(cwd, "rest-gateway-comms", "build.gradle.kts"),
+      'plugins { kotlin("jvm"); kotlin("plugin.spring") }\n',
+    );
+    const { code, out } = await runHook(
+      { session_id: "subprojects-test" },
+      { PARADIUS_CWD: cwd, PARADIUS_PROFILE: "core" },
+    );
+    assert.equal(code, 0);
+    const parsed = JSON.parse(out.trim());
+    assert.match(parsed.additional_context, /\[PARADIUS_SUBPROJECTS\]/);
+    assert.match(parsed.additional_context, new RegExp(`flo — ${join(cwd, "flo")}`));
+    assert.match(
+      parsed.additional_context,
+      new RegExp(`rest-gateway-comms — ${join(cwd, "rest-gateway-comms")}`),
+    );
+    assert.match(parsed.additional_context, /Pass subproject_cwd=/);
+  });
+
+  it("omits PARADIUS_SUBPROJECTS block when no submodules are detected", async () => {
+    const { code, out } = await runHook(
+      { session_id: "no-subprojects" },
+      { PARADIUS_CWD: cwd, PARADIUS_PROFILE: "core" },
+    );
+    assert.equal(code, 0);
+    const parsed = JSON.parse(out.trim());
+    assert.doesNotMatch(parsed.additional_context, /\[PARADIUS_SUBPROJECTS\]/);
   });
 
   it("banner includes precompletion line for a Flutter pubspec workspace", async () => {

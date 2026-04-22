@@ -89,6 +89,41 @@ async function* walkFiles(dir) {
 }
 
 /**
+ * Recursively nuke any directory whose name matches an `EXCLUDE_DIRS` entry.
+ * Needed because hooks running with the wrong cwd (Bug 11) can drop `.cursor-session/`,
+ * `node_modules/`, etc. *inside* the install destination. The orphan-file loop relies
+ * on `unlink`, which trips with `EISDIR` on non-empty directories, so we remove those
+ * up front with `rm({ recursive: true })`.
+ *
+ * @param {string} root
+ * @returns {Promise<number>}
+ */
+async function purgeExcludedDirs(root) {
+  let count = 0;
+  async function walk(d) {
+    /** @type {import('node:fs').Dirent[]} */
+    let entries;
+    try {
+      entries = await readdir(d, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const ent of entries) {
+      if (!ent.isDirectory()) continue;
+      const full = join(d, ent.name);
+      if (EXCLUDE_DIRS.has(ent.name)) {
+        await rm(full, { recursive: true, force: true });
+        count += 1;
+        continue;
+      }
+      await walk(full);
+    }
+  }
+  await walk(root);
+  return count;
+}
+
+/**
  * @param {string} root
  * @returns {Promise<void>}
  */
@@ -105,12 +140,18 @@ async function removeEmptyDirs(root) {
     dirs.push(d);
   }
   await collect(root);
+  // Sort by path length descending so children are removed before their parents.
   dirs.sort((a, b) => b.length - a.length);
   for (const d of dirs) {
     if (d === root) continue;
     const left = await readdir(d);
     if (left.length === 0) {
-      await rm(d, { recursive: false });
+      // Use rm({recursive:true}) instead of {recursive:false}. On Node 22 the
+      // non-recursive path delegates to unlink(), which returns EISDIR on any
+      // directory — even empty ones (see lib/internal/fs/rimraf.js). Passing
+      // recursive:true + force:true handles both empty-dir and
+      // removed-in-the-meantime cases.
+      await rm(d, { recursive: true, force: true });
     }
   }
 }
@@ -130,6 +171,11 @@ export async function copyPlugin({ sourceDir, destDir, onFile }) {
 
   await mkdir(resolvedDest, { recursive: true });
 
+  const purgedDirs = await purgeExcludedDirs(resolvedDest);
+  if (purgedDirs > 0) {
+    removed += purgedDirs;
+  }
+
   // `dereference: true` resolves repo-internal symlinks (e.g. CLAUDE.md → AGENTS.md).
   // Trade-off: the installed mirror holds two physical files where source has one symlink;
   // acceptable because `fs.cp` otherwise throws EINVAL when the same symlink is re-copied
@@ -146,7 +192,15 @@ export async function copyPlugin({ sourceDir, destDir, onFile }) {
     const rel = relative(resolvedDest, fileAbs);
     const allowed = await isAllowedInMirror(resolvedSource, rel);
     if (!allowed) {
-      await unlink(fileAbs);
+      try {
+        await unlink(fileAbs);
+      } catch (err) {
+        if (err && /** @type {NodeJS.ErrnoException} */ (err).code === "EISDIR") {
+          await rm(fileAbs, { recursive: true, force: true });
+        } else {
+          throw err;
+        }
+      }
       removed += 1;
       onFile?.({ relativePath: rel, action: "removed" });
     }

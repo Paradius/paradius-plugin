@@ -17,7 +17,10 @@ test("ensureDevRepo returns existed-stale with stderr when pull fails", async ()
   await mkdir(join(repo, ".git"), { recursive: true });
   await writeFile(join(repo, ".git/HEAD"), "ref: refs/heads/main");
   try {
-    const result = await ensureDevRepo({ path: repo, upstream: "x" }, { runGit });
+    const result = await ensureDevRepo(
+      { path: repo, upstream: "x" },
+      { runGit, readOutput: async () => "" },
+    );
     assert.equal(result.action, "existed-stale");
     assert.match(result.stderr ?? "", /Username/);
     assert.ok(called.some((c) => c.includes("pull --ff-only")));
@@ -36,7 +39,10 @@ test("ensureDevRepo returns 'pulled' on success", async () => {
   const repo = join(tmpdir(), `pdx-edr2-${Date.now()}`);
   await mkdir(join(repo, ".git"), { recursive: true });
   try {
-    const result = await ensureDevRepo({ path: repo, upstream: "x" }, { runGit });
+    const result = await ensureDevRepo(
+      { path: repo, upstream: "x" },
+      { runGit, readOutput: async () => "" },
+    );
     assert.equal(result.action, "pulled");
   } finally {
     await rm(repo, { recursive: true, force: true });

@@ -4,9 +4,9 @@ import { resolveRole } from "../../dist/config/roles/index.mjs";
 import { EDIT_KINDS, resolveEnforcement } from "../../dist/dispatcher/permissions.mjs";
 
 describe("resolveEnforcement", () => {
-  it("maps strict-read-only roles to ask + readonly", () => {
+  it("maps strict-read-only roles to plan + readonly (shell allowed, writes blocked)", () => {
     const enforcement = resolveEnforcement(resolveRole("explore"));
-    assert.deepEqual(enforcement, { modeId: "ask", readonly: true });
+    assert.deepEqual(enforcement, { modeId: "plan", readonly: true });
   });
 
   it("maps standard policy roles to plan + readonly", () => {
@@ -25,6 +25,12 @@ describe("EDIT_KINDS", () => {
     assert.ok(EDIT_KINDS.has("edit"));
     assert.ok(EDIT_KINDS.has("write"));
     assert.ok(EDIT_KINDS.has("create"));
-    assert.ok(EDIT_KINDS.has("shell"));
+  });
+
+  it("excludes `shell` so read-only shell commands (git show, rg, ls) are not killed", () => {
+    // Shell is policed by the `before-shell-mutator-deny` hook, not the event
+    // stream. Including it here killed all shell indiscriminately in readonly
+    // subagents and blocked git introspection.
+    assert.ok(!EDIT_KINDS.has("shell"));
   });
 });

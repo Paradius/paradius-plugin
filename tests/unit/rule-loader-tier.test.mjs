@@ -19,11 +19,13 @@ describe("loadRules tier matrix", () => {
     await mkdir(join(assetsRulesDir, "core"), { recursive: true });
     await mkdir(join(assetsRulesDir, "main"), { recursive: true });
     await mkdir(join(assetsRulesDir, "coordinator"), { recursive: true });
+    await mkdir(join(assetsRulesDir, "executor"), { recursive: true });
     await mkdir(join(assetsRulesDir, "flutter"), { recursive: true });
     await mkdir(join(assetsRulesDir, "simpl"), { recursive: true });
     await writeMdc(join(assetsRulesDir, "core"), "00", "---\n---\nCORE");
     await writeMdc(join(assetsRulesDir, "main"), "00", "---\n---\nMAIN");
     await writeMdc(join(assetsRulesDir, "coordinator"), "00", "---\n---\nCOORD");
+    await writeMdc(join(assetsRulesDir, "executor"), "00", "---\n---\nEXEC");
     await writeMdc(join(assetsRulesDir, "flutter"), "00", "---\n---\nFLUTTER");
     await writeMdc(join(assetsRulesDir, "simpl"), "00", "---\n---\nSIMPL");
     const internalsDir = join(root, "assets", "docs", "internals");
@@ -35,7 +37,7 @@ describe("loadRules tier matrix", () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it("tier=main includes core+main and excludes coordinator, flutter, simpl", async () => {
+  it("tier=main includes core+main and excludes coordinator, executor, flutter, simpl", async () => {
     const text = await loadRules({
       assetsDir: assetsRulesDir,
       profile: "core",
@@ -46,11 +48,12 @@ describe("loadRules tier matrix", () => {
     assert.match(text, /CORE/);
     assert.match(text, /MAIN/);
     assert.equal(text.includes("COORD"), false);
+    assert.equal(text.includes("EXEC"), false);
     assert.equal(text.includes("FLUTTER"), false);
     assert.equal(text.includes("SIMPL"), false);
   });
 
-  it("tier=coordinator profile=simpl + flutter loads core+coord+flutter+simpl", async () => {
+  it("tier=coordinator profile=simpl + flutter loads core+coord+flutter+simpl (no executor)", async () => {
     const text = await loadRules({
       assetsDir: assetsRulesDir,
       profile: "simpl",
@@ -63,9 +66,10 @@ describe("loadRules tier matrix", () => {
     assert.match(text, /FLUTTER/);
     assert.match(text, /SIMPL/);
     assert.equal(text.includes("MAIN"), false);
+    assert.equal(text.includes("EXEC"), false);
   });
 
-  it("tier=executor profile=core + flutter loads core+flutter only", async () => {
+  it("tier=executor profile=core + flutter loads core+executor+flutter (no main/coord/simpl)", async () => {
     const text = await loadRules({
       assetsDir: assetsRulesDir,
       profile: "core",
@@ -74,6 +78,7 @@ describe("loadRules tier matrix", () => {
       tokens: ["core", "flutter?"],
     });
     assert.match(text, /CORE/);
+    assert.match(text, /EXEC/);
     assert.match(text, /FLUTTER/);
     assert.equal(text.includes("MAIN"), false);
     assert.equal(text.includes("COORD"), false);
