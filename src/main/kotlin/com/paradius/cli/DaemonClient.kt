@@ -7,6 +7,7 @@ import com.paradius.core.session.TracedDecision
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.engine.cio.*
+import io.ktor.client.plugins.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.plugins.websocket.*
 import io.ktor.client.request.*
@@ -23,6 +24,11 @@ class DaemonClient(
     private val json = Json { ignoreUnknownKeys = true }
     
     private val client = HttpClient(CIO) {
+        install(HttpTimeout) {
+            requestTimeoutMillis = 600_000
+            socketTimeoutMillis = 600_000
+            connectTimeoutMillis = 30_000
+        }
         install(ContentNegotiation) { 
             json(json)
         }

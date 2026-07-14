@@ -18,7 +18,7 @@ class CursorAgent(
     ): AgentResult = withContext(Dispatchers.IO) {
         
         val processBuilder = ProcessBuilder(
-            "cursor", "agent", "-p", prompt, "--model", model
+            "cursor", "agent", "-p", prompt, "--model", model, "--trust"
         ).apply {
             directory(workingDir)
             redirectErrorStream(true)
