@@ -375,7 +375,8 @@ class RunCommand : CliktCommand(name = "run", help = "Start session and dispatch
                 if (result.success) {
                     t.println(green("\n✓ Completed successfully"))
                 } else {
-                    t.println(red("\n✗ Failed: ${result.error ?: "Unknown error"}"))
+                    val failure = result.error?.take(500) ?: result.output.take(500).ifEmpty { "Unknown error" }
+                    t.println(red("\n✗ Failed: $failure"))
                 }
                 
             } catch (e: Exception) {

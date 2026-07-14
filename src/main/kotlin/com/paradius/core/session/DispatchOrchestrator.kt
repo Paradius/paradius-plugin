@@ -118,7 +118,7 @@ class DispatchOrchestrator(
             is AgentResult.Completed -> Triple(
                 if (result.success) "OK" else "FAIL",
                 result.output,
-                null
+                if (result.success) null else result.output.trim().ifEmpty { "Agent exited with code ${result.exitCode}" }
             )
             is AgentResult.Timeout -> Triple("TIMEOUT", "", "Execution timed out")
             is AgentResult.Interrupted -> Triple("CANCELLED", "", "Execution interrupted")
