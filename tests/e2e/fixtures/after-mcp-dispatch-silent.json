@@ -1,9 +1,0 @@
-{
-  "name": "after-mcp-dispatch silent when tool_output missing",
-  "hook": "after-mcp-dispatch",
-  "stdin": { "tool_name": "paradius_dispatch" },
-  "expect": {
-    "exitCode": 0,
-    "stdoutJson": {}
-  }
-}

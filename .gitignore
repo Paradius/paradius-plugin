@@ -1,11 +1,18 @@
+# Build
+build/
+.gradle/
+.kotlin/
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+
+# Node
 node_modules/
-*.log
-.cursor-session/
-# Doc mirror from sessionStart (belongs in consumer workspaces, not this dev checkout)
-.cursor/docs/
-# Explicit: large binary attachment payloads (also covered by .cursor-session/)
-.cursor-session/attachments/
-tests/fixtures/scratch/
-coverage/
-.pnpm-store/
-dist/
+paradius-mcp/dist/
+
+# IDE / OS
+.idea/
+*.iml
+.DS_Store
+
+# Local runtime
+.tables
